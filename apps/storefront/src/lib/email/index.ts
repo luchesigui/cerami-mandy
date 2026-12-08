@@ -11,7 +11,9 @@ type SendEmailPayload = {
 
 async function sendEmail(
   { to, subject, html }: SendEmailPayload,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  idempotencyKey?: string,
+  onResponse?: (status: number, body: unknown) => void
 ): Promise<boolean> {
   const apiKey = process.env.RESEND_API_KEY
   if (!apiKey) {
@@ -28,6 +30,7 @@ async function sendEmail(
       headers: {
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
+        ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
       },
       body: JSON.stringify({
         from,
@@ -39,6 +42,7 @@ async function sendEmail(
       signal,
     })
 
+    if (onResponse) onResponse(res.status, (await res.json().catch(() => null)) ?? {})
     if (!res.ok) {
       console.error(`[email] Resend API error (${res.status})`)
       return false
@@ -54,6 +58,31 @@ async function sendEmail(
     )
     return false
   }
+}
+
+export async function sendDiagnosticEmail() {
+  if (!process.env.RESEND_API_KEY) return { outcome: "not_configured" as const }
+  let result: { status: number; body: unknown } | undefined
+  const sent = await sendEmail(
+    {
+      to: "gui.olhenrique@gmail.com",
+      subject: "Cerami Mandy production email diagnostic",
+      html: "<p>Production email delivery diagnostic.</p>",
+    },
+    AbortSignal.timeout(10_000),
+    "cerami-mandy-prod-email-diagnostic-2026-12-08",
+    (status, body) => { result = { status, body } }
+  )
+  if (!result) return { outcome: "unavailable" as const }
+  const body = result.body as { id?: unknown; name?: unknown }
+  if (sent && typeof body.id === "string" && /^[0-9a-f-]{36}$/i.test(body.id)) {
+    return { outcome: "accepted" as const, id: body.id }
+  }
+  const code = body.name === "invalid_api_key" ? "invalid_api_key"
+    : ["validation_error", "domain_not_verified", "rate_limit_exceeded"].includes(String(body.name))
+      ? body.name as "validation_error" | "domain_not_verified" | "rate_limit_exceeded"
+      : "provider_rejected"
+  return { outcome: "rejected" as const, status: result.status, code }
 }
 
 export async function sendAuthCodeEmail(to: string, code: string) {
