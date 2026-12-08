@@ -506,15 +506,23 @@ async function markOrderPaid(orderId: string, details: PaymentDetails) {
       sendOrderConfirmationEmail(updatedOrder, baseUrl).catch((err) =>
         console.error("[orders] customer confirmation email failed:", err)
       )
-      sendStoreSaleNotificationEmail(updatedOrder).catch((err) =>
-        console.error("[orders] store sale notification email failed:", err)
-      )
       if (
         updatedOrder.shipping?.serviceId &&
         updatedOrder.shipping.serviceId > 0
       ) {
         generateShipmentForOrder(updatedOrder).catch((err) =>
           console.error("[orders] automatic shipment generation failed:", err)
+        )
+      }
+      try {
+        if (!(await sendStoreSaleNotificationEmail(updatedOrder))) {
+          console.error("[orders] store sale notification was not sent")
+        }
+      } catch (err) {
+        console.error(
+          `[orders] store sale notification email failed (${
+            err instanceof Error ? err.name : "unknown error"
+          })`
         )
       }
     }

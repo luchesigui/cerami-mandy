@@ -9,16 +9,13 @@ type SendEmailPayload = {
   html: string
 }
 
-async function sendEmail({
-  to,
-  subject,
-  html,
-}: SendEmailPayload): Promise<boolean> {
+async function sendEmail(
+  { to, subject, html }: SendEmailPayload,
+  signal?: AbortSignal
+): Promise<boolean> {
   const apiKey = process.env.RESEND_API_KEY
   if (!apiKey) {
-    console.info(
-      `[email] RESEND_API_KEY not set. Skipped email to ${to}: "${subject}"`
-    )
+    console.error("[email] RESEND_API_KEY not set; email skipped")
     return false
   }
 
@@ -39,18 +36,22 @@ async function sendEmail({
         html,
       }),
       cache: "no-store",
+      signal,
     })
 
     if (!res.ok) {
-      const errText = await res.text()
-      console.error(`[email] Resend API error (${res.status}):`, errText)
+      console.error(`[email] Resend API error (${res.status})`)
       return false
     }
 
-    console.info(`[email] Sent email to ${to}: "${subject}"`)
+    console.info("[email] Sent email")
     return true
   } catch (err) {
-    console.error("[email] Failed to send email:", err)
+    console.error(
+      `[email] Failed to send email (${
+        err instanceof Error ? err.name : "unknown error"
+      })`
+    )
     return false
   }
 }
@@ -410,7 +411,12 @@ export async function sendOrderShippedEmail(order: Order, baseUrl: string) {
 
 export async function sendStoreSaleNotificationEmail(order: Order) {
   const storeEmail = process.env.STORE_NOTIFICATION_EMAIL
-  if (!storeEmail) return
+  if (!storeEmail) {
+    console.error(
+      "[email] STORE_NOTIFICATION_EMAIL not set; sale notification skipped"
+    )
+    return false
+  }
 
   const itemsList = (order.items ?? [])
     .map((item) => `• ${item.title} — ${formatShippingPrice(item.price ?? 0)}`)
@@ -461,13 +467,16 @@ export async function sendStoreSaleNotificationEmail(order: Order) {
     </html>
   `
 
-  await sendEmail({
-    to: storeEmail,
-    subject: `✨ Nova venda! Pedido ${order.number} (${formatShippingPrice(
-      order.total ?? 0
-    )})`,
-    html,
-  })
+  return sendEmail(
+    {
+      to: storeEmail,
+      subject: `✨ Nova venda! Pedido ${order.number} (${formatShippingPrice(
+        order.total ?? 0
+      )})`,
+      html,
+    },
+    AbortSignal.timeout(10_000)
+  )
 }
 
 export async function sendPaymentConflictAlertEmail(
