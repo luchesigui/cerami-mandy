@@ -56,6 +56,57 @@ async function sendEmail(
   }
 }
 
+export async function sendFairPieceAvailableEmail(
+  to: string,
+  product: { id: string; title: string; slug: string },
+  baseUrl: string
+) {
+  const url = `${baseUrl.replace(/\/$/, "")}/sacola?adicionar=${encodeURIComponent(
+    product.id
+  )}`
+  const html = `
+    <!DOCTYPE html>
+    <html>
+    <head><meta charset="utf-8"></head>
+    <body style="margin: 0; padding: 30px 15px; background-color: #F8F5EE; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+      <table align="center" border="0" cellpadding="0" cellspacing="0" width="100%" style="max-width: 520px; background-color: #FFFDF9; border-radius: 24px; border: 1px solid #010204; overflow: hidden;">
+        <tr>
+          <td style="background-color: #13110C; padding: 24px 32px; text-align: center;">
+            <span style="color: #FCAB42; font-size: 20px; font-weight: bold; letter-spacing: 2px; text-transform: uppercase;">CERAMI MANDY</span>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding: 32px; text-align: center;">
+            <p style="margin: 0 0 8px 0; font-size: 12px; font-weight: bold; text-transform: uppercase; letter-spacing: 1.5px; color: #6b655b;">
+              A feirinha finalizou
+            </p>
+            <h1 style="margin: 0 0 16px 0; font-size: 22px; font-weight: bold; color: #13110C;">
+              A peça ainda está disponível!
+            </h1>
+            <p style="margin: 0 0 28px 0; font-size: 15px; line-height: 1.6; color: #13110C;">
+              Muito obrigado pelo seu interesse em <strong>${product.title}</strong>! A feirinha finalizou e a peça que você demonstrou interesse ainda está disponível.
+            </p>
+            <div style="margin-bottom: 24px;">
+              <a href="${url}" target="_blank" style="display: inline-block; background-color: #FCAB42; color: #13110C; padding: 14px 32px; border-radius: 999px; font-weight: bold; font-size: 14px; text-transform: uppercase; text-decoration: none; border: 1px solid #010204;">
+                Clique aqui para finalizar sua compra
+              </a>
+            </div>
+            <p style="margin: 0; font-size: 12px; line-height: 1.5; color: #8a8275;">
+              Cada peça é única, moldada e esmaltada à mão.
+            </p>
+          </td>
+        </tr>
+      </table>
+    </body>
+    </html>
+  `
+  return sendEmail({
+    to,
+    subject: `A peça "${product.title}" ainda está disponível · Cerami Mandy`,
+    html,
+  })
+}
+
 export async function sendAuthCodeEmail(to: string, code: string) {
   const formattedCode = `${code.slice(0, 3)} ${code.slice(3)}`
 

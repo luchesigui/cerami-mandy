@@ -1,5 +1,7 @@
 "use client"
 
+import { useEffect } from "react"
+import { useRouter } from "next/navigation"
 import LocalizedClientLink from "@modules/common/components/localized-client-link"
 
 import { useBag } from "../bag-context"
@@ -8,9 +10,16 @@ import OrderSummary from "../components/order-summary"
 import ShippingCalculator from "../components/shipping-calculator"
 import { useBagProducts } from "../use-bag-products"
 
-const BagTemplate = () => {
-  const { count, hydrated, shipping } = useBag()
+const BagTemplate = ({ addProductId }: { addProductId?: string }) => {
+  const router = useRouter()
+  const { count, hydrated, shipping, add, has } = useBag()
   const { items, missing, subtotal, hasUnavailable, loading } = useBagProducts()
+
+  useEffect(() => {
+    if (!hydrated || !addProductId) return
+    if (!has(addProductId)) add(addProductId)
+    router.replace("/sacola")
+  }, [hydrated, addProductId, add, has, router])
 
   if (!hydrated || (loading && count > 0)) {
     return (

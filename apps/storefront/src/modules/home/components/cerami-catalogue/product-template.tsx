@@ -156,8 +156,9 @@ const ProductTemplate = ({ product, related }: Props) => {
               </div>
             )}
             <AddToBagButton
-            productId={product._id}
-            soldOut={soldOut}
+              productId={product._id}
+              productTitle={title}
+              soldOut={soldOut}
             reserved={!!product.reserved}
           />
           </div>
