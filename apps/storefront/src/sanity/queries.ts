@@ -7,6 +7,11 @@ const RESERVED = `defined(reservedUntil) && dateTime(reservedUntil) > dateTime(n
 // Single source of truth for "can be bought right now".
 const AVAILABLE = `${LISTED} && !(${RESERVED})`
 
+export const FAIR_MODE_QUERY = defineQuery(`*[_id == "fairMode"][0]{active}`)
+export const FAIR_INTERESTS_QUERY = defineQuery(
+  `*[_type == "fairInterest" && !defined(notifiedAt) && !defined(outcome)]{_id,email,"productId":product._ref,"title":product->title,"slug":product->slug.current,"status":product->status,"inventory":product->inventory,"reserved":defined(product->reservedUntil) && dateTime(product->reservedUntil) > dateTime(now())}`,
+)
+
 export const AVAILABLE_PRODUCTS_QUERY = defineQuery(`
   *[_type == "product" && defined(slug.current) && ${LISTED}] | order(_createdAt desc) {
     _id,

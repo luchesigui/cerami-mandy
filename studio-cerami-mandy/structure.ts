@@ -16,6 +16,19 @@ export const structure: StructureResolver = (S) =>
     .items([
       S.documentTypeListItem('product').title('Peças'),
       S.documentTypeListItem('category').title('Categorias'),
+      S.listItem()
+        .title('Modo feirinha')
+        .child(S.document().schemaType('fairMode').documentId('fairMode')),
+      S.listItem()
+        .title('Interessados na feirinha')
+        .child(
+          S.documentList()
+            .title('Interessados na feirinha')
+            .schemaType('fairInterest')
+            .filter('_type == "fairInterest"')
+            .defaultOrdering([{ field: 'createdAt', direction: 'desc' }])
+            .initialValueTemplates([]),
+        ),
       S.divider(),
       S.listItem()
         .title('Pedidos')

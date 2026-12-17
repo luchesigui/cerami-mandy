@@ -39,6 +39,7 @@ import {
 } from "@lib/shipping/types"
 import {
   BAG_PRODUCTS_QUERY,
+  FAIR_MODE_QUERY,
   ORDER_BY_ID_QUERY,
   ORDER_BY_NUMBER_QUERY,
 } from "@/sanity/queries"
@@ -160,6 +161,15 @@ async function existingDrafts(ids: string[]) {
 }
 
 export async function createOrder(input: CheckoutInput) {
+  const mode = await serverClient.fetch<{ active?: boolean } | null>(
+    FAIR_MODE_QUERY
+  )
+  if (mode?.active) {
+    throw new OrderError(
+      "Estamos em uma feirinha agora, por isso não é possível finalizar compras pelo site. Fale com a gente pelo WhatsApp.",
+      409
+    )
+  }
   const products = await serverClient.fetch(BAG_PRODUCTS_QUERY, {
     ids: input.productIds,
   })

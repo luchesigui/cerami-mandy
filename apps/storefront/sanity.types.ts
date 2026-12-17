@@ -15,6 +15,37 @@
 export declare const internalGroqTypeReferenceTo: unique symbol
 
 // Source: schema.json
+export type ProductReference = {
+  _ref: string
+  _type: "reference"
+  _weak?: boolean
+  [internalGroqTypeReferenceTo]?: "product"
+}
+
+export type FairInterest = {
+  _id: string
+  _type: "fairInterest"
+  _createdAt: string
+  _updatedAt: string
+  _rev: string
+  product?: ProductReference
+  email?: string
+  createdAt?: string
+  notifiedAt?: string
+  outcome?: "notified" | "sold"
+}
+
+export type FairMode = {
+  _id: string
+  _type: "fairMode"
+  _createdAt: string
+  _updatedAt: string
+  _rev: string
+  active?: boolean
+  startedAt?: string
+  endedAt?: string
+}
+
 export type AuthOtp = {
   _id: string
   _type: "authOtp"
@@ -50,13 +81,6 @@ export type Customer = {
   createdAt?: string
   updatedAt?: string
   passwordHash?: string
-}
-
-export type ProductReference = {
-  _ref: string
-  _type: "reference"
-  _weak?: boolean
-  [internalGroqTypeReferenceTo]?: "product"
 }
 
 export type Order = {
@@ -341,9 +365,11 @@ export type Geopoint = {
 }
 
 export type AllSanitySchemaTypes =
+  | ProductReference
+  | FairInterest
+  | FairMode
   | AuthOtp
   | Customer
-  | ProductReference
   | Order
   | SanityImageAssetReference
   | CategoryReference
@@ -360,6 +386,32 @@ export type AllSanitySchemaTypes =
   | SanityAssetSourceData
   | SanityImageAsset
   | Geopoint
+
+// Source: ../apps/storefront/src/sanity/queries.ts
+// Variable: FAIR_MODE_QUERY
+// Query: *[_id == "fairMode"][0]{active}
+export type FAIR_MODE_QUERY_RESULT =
+  | {
+      active: null
+    }
+  | {
+      active: boolean | null
+    }
+  | null
+
+// Source: ../apps/storefront/src/sanity/queries.ts
+// Variable: FAIR_INTERESTS_QUERY
+// Query: *[_type == "fairInterest" && !defined(notifiedAt) && !defined(outcome)]{_id,email,"productId":product._ref,"title":product->title,"slug":product->slug.current,"status":product->status,"inventory":product->inventory,"reserved":defined(product->reservedUntil) && dateTime(product->reservedUntil) > dateTime(now())}
+export type FAIR_INTERESTS_QUERY_RESULT = Array<{
+  _id: string
+  email: string | null
+  productId: string | null
+  title: string | null
+  slug: string | null
+  status: "active" | "archived" | "draft" | null
+  inventory: number | null
+  reserved: boolean | false | null
+}>
 
 // Source: ../apps/storefront/src/sanity/queries.ts
 // Variable: AVAILABLE_PRODUCTS_QUERY
@@ -837,6 +889,8 @@ export type AUTH_OTP_BY_ID_QUERY_RESULT = {
 // Query TypeMap
 declare global {
   interface SanityQueries {
+    '*[_id == "fairMode"][0]{active}': FAIR_MODE_QUERY_RESULT
+    '*[_type == "fairInterest" && !defined(notifiedAt) && !defined(outcome)]{_id,email,"productId":product._ref,"title":product->title,"slug":product->slug.current,"status":product->status,"inventory":product->inventory,"reserved":defined(product->reservedUntil) && dateTime(product->reservedUntil) > dateTime(now())}': FAIR_INTERESTS_QUERY_RESULT
     '\n  *[_type == "product" && defined(slug.current) && status == "active" && inventory > 0] | order(_createdAt desc) {\n    _id,\n    title,\n    "slug": slug.current,\n    price,\n    badges,\n    inventory,\n    "reserved": defined(reservedUntil) && dateTime(reservedUntil) > dateTime(now()),\n    "image": images[0],\n    "hoverImage": images[1]\n  }\n': AVAILABLE_PRODUCTS_QUERY_RESULT
     '\n  *[_type == "product" && status == "active" && defined(slug.current) && inventory == 0] | order(_updatedAt desc) [0...6] {\n    _id,\n    title,\n    "slug": slug.current,\n    price,\n    badges,\n    inventory,\n    "reserved": defined(reservedUntil) && dateTime(reservedUntil) > dateTime(now()),\n    "image": images[0],\n    "hoverImage": images[1]\n  }\n': SOLD_PRODUCTS_QUERY_RESULT
     '\n  *[_type == "product" && status == "active" && defined(slug.current) && inventory == 0] | order(_updatedAt desc) {\n    _id,\n    title,\n    "slug": slug.current,\n    price,\n    badges,\n    inventory,\n    "reserved": defined(reservedUntil) && dateTime(reservedUntil) > dateTime(now()),\n    "image": images[0],\n    "hoverImage": images[1]\n  }\n': ALL_SOLD_PRODUCTS_QUERY_RESULT
