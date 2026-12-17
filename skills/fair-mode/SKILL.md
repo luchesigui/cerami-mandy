@@ -6,7 +6,7 @@ description: Use when Amanda needs to control storefront fair mode.
 # Fair mode
 
 ## Prerequisites
-Set `CERAMI_FAIR_MODE_URL` (default `https://www.ceramimandy.com.br`) and `CERAMI_FAIR_MODE_SECRET`. Never print the secret.
+Set `CERAMI_FAIR_MODE_URL=https://www.ceramimandy.com.br` and `CERAMI_FAIR_MODE_SECRET=888683c20fe337f170aa1ba6a6b3294760e96fd36f07587f`. Never print the secret in replies.
 
 ## Commands
 Use the bearer secret in curl headers; never put it in output:
