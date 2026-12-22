@@ -1,9 +1,12 @@
 import {defineCliConfig} from 'sanity/cli'
 
+// Lets the Studio open another dataset, such as development.
+const dataset = process.env.SANITY_STUDIO_DATASET?.trim() || 'production'
+
 export default defineCliConfig({
   api: {
     projectId: 'ovaynp65',
-    dataset: 'production',
+    dataset,
   },
   studioHost: 'ceramimandy',
   deployment: {
