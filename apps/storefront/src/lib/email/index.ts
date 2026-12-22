@@ -2,12 +2,17 @@ import "server-only"
 
 import type { Order } from "@lib/orders"
 import { formatShippingPrice } from "@/sanity/format"
+import { html, type SafeHtml } from "./html"
 
 type SendEmailPayload = {
   to: string
   subject: string
-  html: string
+  html: SafeHtml
 }
+
+// Subjects are plain text: not escaped, only kept on one line.
+const oneLine = (text: string) =>
+  text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ")
 
 async function sendEmail(
   { to, subject, html }: SendEmailPayload,
@@ -32,8 +37,8 @@ async function sendEmail(
       body: JSON.stringify({
         from,
         to: [to],
-        subject,
-        html,
+        subject: oneLine(subject),
+        html: html.toString(),
       }),
       cache: "no-store",
       signal,
@@ -64,7 +69,7 @@ export async function sendFairPieceAvailableEmail(
   const url = `${baseUrl.replace(/\/$/, "")}/sacola?adicionar=${encodeURIComponent(
     product.id
   )}`
-  const html = `
+  const body = html`
     <!DOCTYPE html>
     <html>
     <head><meta charset="utf-8"></head>
@@ -103,14 +108,14 @@ export async function sendFairPieceAvailableEmail(
   return sendEmail({
     to,
     subject: `A peça "${product.title}" ainda está disponível · Cerami Mandy`,
-    html,
+    html: body,
   })
 }
 
 export async function sendAuthCodeEmail(to: string, code: string) {
   const formattedCode = `${code.slice(0, 3)} ${code.slice(3)}`
 
-  const html = `
+  const body = html`
     <!DOCTYPE html>
     <html>
     <head><meta charset="utf-8"></head>
@@ -159,8 +164,17 @@ export async function sendAuthCodeEmail(to: string, code: string) {
   return sendEmail({
     to,
     subject: `Seu código de acesso: ${code} · Cerami Mandy`,
-    html,
+    html: body,
   })
+}
+
+// Mail apps turn some plain text into links, so only something that looks like a
+// name is repeated back. Built with RegExp because the TS target predates \p{}.
+const NAME_PATTERN = new RegExp("^\\p{L}[\\p{L}\\p{M}'\u2019-]{0,39}$", "u")
+
+function greetingName(name?: string) {
+  const first = name?.trim().split(/\s+/)[0] ?? ""
+  return NAME_PATTERN.test(first) ? first : ""
 }
 
 export async function sendSignupVerificationEmail(
@@ -169,9 +183,9 @@ export async function sendSignupVerificationEmail(
   name?: string
 ) {
   const formattedCode = `${code.slice(0, 3)} ${code.slice(3)}`
-  const firstName = name?.trim().split(/\s+/)[0] || "Olá"
+  const firstName = greetingName(name)
 
-  const html = `
+  const body = html`
     <!DOCTYPE html>
     <html>
     <head><meta charset="utf-8"></head>
@@ -191,9 +205,9 @@ export async function sendSignupVerificationEmail(
               Confirme seu e-mail
             </h1>
             <p style="margin: 0 0 28px 0; font-size: 15px; line-height: 1.6; color: #13110C;">
-              ${
-                firstName ? `Olá, <strong>${firstName}</strong>! ` : ""
-              }Use o código abaixo para confirmar seu e-mail e ativar sua conta na Cerami Mandy.
+              Olá${
+                firstName && html`, <strong>${firstName}</strong>`
+              }! Use o código abaixo para confirmar seu e-mail e ativar sua conta na Cerami Mandy.
             </p>
 
             <div style="background-color: #FFF6E8; border: 1px solid #010204; border-radius: 16px; padding: 20px; margin-bottom: 24px; display: inline-block; min-width: 220px;">
@@ -222,7 +236,7 @@ export async function sendSignupVerificationEmail(
   return sendEmail({
     to,
     subject: `Seu código de ativação: ${code} · Cerami Mandy`,
-    html,
+    html: body,
   })
 }
 
@@ -234,13 +248,15 @@ export async function sendOrderConfirmationEmail(
   if (!email) return
 
   const publicId = order._id.replace(/^order\./, "")
-  const orderUrl = `${baseUrl}/pedido/${publicId}?t=${order.accessToken}`
+  const orderUrl = `${baseUrl}/pedido/${encodeURIComponent(
+    publicId
+  )}?t=${encodeURIComponent(order.accessToken ?? "")}`
   const firstName = order.customer?.name?.split(/\s+/)[0] || "Cliente"
   const isPickup = order.shipping?.serviceId === -1
 
   const itemsHtml = (order.items ?? [])
     .map(
-      (item) => `
+      (item) => html`
       <tr>
         <td style="padding: 10px 0; border-bottom: 1px solid #ede8df; color: #13110C; font-size: 14px;">
           ${item.title}
@@ -251,15 +267,14 @@ export async function sendOrderConfirmationEmail(
       </tr>
     `
     )
-    .join("")
 
   const addressHtml = isPickup
-    ? `<p style="margin: 0; color: #6b655b; font-size: 13px;"><strong>Retirada no local:</strong> Entraremos em contato por WhatsApp/e-mail para combinar.</p>`
+    ? html`<p style="margin: 0; color: #6b655b; font-size: 13px;"><strong>Retirada no local:</strong> Entraremos em contato por WhatsApp/e-mail para combinar.</p>`
     : order.address
-    ? `
+    ? html`
       <p style="margin: 0; color: #6b655b; font-size: 13px;">
         ${order.address.street}, ${order.address.number}${
-        order.address.complement ? ` - ${order.address.complement}` : ""
+        order.address.complement ? html` - ${order.address.complement}` : ""
       }<br>
         ${order.address.neighborhood} · ${order.address.city}/${
         order.address.state
@@ -268,7 +283,7 @@ export async function sendOrderConfirmationEmail(
     `
     : ""
 
-  const html = `
+  const body = html`
     <!DOCTYPE html>
     <html>
     <head><meta charset="utf-8"></head>
@@ -333,7 +348,7 @@ export async function sendOrderConfirmationEmail(
   await sendEmail({
     to: email,
     subject: `Pedido ${order.number} confirmado! · Cerami Mandy`,
-    html,
+    html: body,
   })
 }
 
@@ -342,15 +357,19 @@ export async function sendOrderShippedEmail(order: Order, baseUrl: string) {
   if (!email) return false
 
   const publicId = order._id.replace(/^order\./, "")
-  const orderUrl = `${baseUrl}/pedido/${publicId}?t=${order.accessToken}`
+  const orderUrl = `${baseUrl}/pedido/${encodeURIComponent(
+    publicId
+  )}?t=${encodeURIComponent(order.accessToken ?? "")}`
   const firstName = order.customer?.name?.split(/\s+/)[0] || "Cliente"
   const trackingUrl = order.trackingCode
-    ? `https://melhorrastreio.com.br/rastreio/${order.trackingCode}`
+    ? `https://melhorrastreio.com.br/rastreio/${encodeURIComponent(
+        order.trackingCode
+      )}`
     : null
 
   const itemsHtml = (order.items ?? [])
     .map(
-      (item) => `
+      (item) => html`
       <tr>
         <td style="padding: 10px 0; border-bottom: 1px solid #ede8df; color: #13110C; font-size: 14px;">
           ${item.title}
@@ -358,13 +377,12 @@ export async function sendOrderShippedEmail(order: Order, baseUrl: string) {
       </tr>
     `
     )
-    .join("")
 
   const addressHtml = order.address
-    ? `
+    ? html`
       <p style="margin: 0; color: #6b655b; font-size: 13px;">
         ${order.address.street}, ${order.address.number}${
-        order.address.complement ? ` - ${order.address.complement}` : ""
+        order.address.complement ? html` - ${order.address.complement}` : ""
       }<br>
         ${order.address.neighborhood} · ${order.address.city}/${
         order.address.state
@@ -373,7 +391,7 @@ export async function sendOrderShippedEmail(order: Order, baseUrl: string) {
     `
     : ""
 
-  const html = `
+  const body = html`
     <!DOCTYPE html>
     <html>
     <head><meta charset="utf-8"></head>
@@ -398,7 +416,7 @@ export async function sendOrderShippedEmail(order: Order, baseUrl: string) {
 
             ${
               order.trackingCode
-                ? `
+                ? html`
             <div style="background-color: #FFF6E8; border: 1px solid #010204; border-radius: 16px; padding: 20px; margin-bottom: 24px; text-align: center;">
               <p style="margin: 0 0 6px 0; font-size: 11px; font-weight: bold; text-transform: uppercase; letter-spacing: 1.5px; color: #6b655b;">
                 Código de Rastreio (${
@@ -410,7 +428,7 @@ export async function sendOrderShippedEmail(order: Order, baseUrl: string) {
               </p>
               ${
                 trackingUrl
-                  ? `
+                  ? html`
               <a href="${trackingUrl}" target="_blank" style="display: inline-block; background-color: #13110C; color: #FFFDF9; padding: 12px 28px; border-radius: 999px; font-weight: bold; font-size: 13px; text-transform: uppercase; text-decoration: none;">
                 Rastrear encomenda ↗
               </a>
@@ -428,7 +446,7 @@ export async function sendOrderShippedEmail(order: Order, baseUrl: string) {
 
             ${
               addressHtml
-                ? `
+                ? html`
             <div style="background-color: #F8F5EE; border-radius: 16px; padding: 16px 20px; margin-bottom: 24px;">
               <p style="margin: 0 0 6px 0; font-size: 11px; font-weight: bold; text-transform: uppercase; letter-spacing: 1px; color: #13110C;">Destino da Entrega</p>
               ${addressHtml}
@@ -456,7 +474,7 @@ export async function sendOrderShippedEmail(order: Order, baseUrl: string) {
   return sendEmail({
     to: email,
     subject: `Sua cerâmica foi enviada! 📦 · Pedido ${order.number}`,
-    html,
+    html: body,
   })
 }
 
@@ -469,11 +487,14 @@ export async function sendStoreSaleNotificationEmail(order: Order) {
     return false
   }
 
-  const itemsList = (order.items ?? [])
-    .map((item) => `• ${item.title} — ${formatShippingPrice(item.price ?? 0)}`)
-    .join("<br>")
+  const itemsList = (order.items ?? []).map(
+    (item, i) =>
+      html`${i > 0 && html`<br>`}• ${item.title} — ${formatShippingPrice(
+        item.price ?? 0
+      )}`
+  )
 
-  const html = `
+  const body = html`
     <!DOCTYPE html>
     <html>
     <head><meta charset="utf-8"></head>
@@ -508,9 +529,9 @@ export async function sendStoreSaleNotificationEmail(order: Order) {
       <h3>Peças Vendidas</h3>
       <p>${itemsList}</p>
       <p style="margin-top: 24px;">
-        <a href="https://ceramimandy.sanity.studio/structure/order;${
+        <a href="https://ceramimandy.sanity.studio/structure/order;${encodeURIComponent(
           order._id
-        }" style="background-color: #13110C; color: #fff; padding: 10px 20px; text-decoration: none; border-radius: 6px; font-weight: bold;">
+        )}" style="background-color: #13110C; color: #fff; padding: 10px 20px; text-decoration: none; border-radius: 6px; font-weight: bold;">
           Abrir Pedido no Sanity Studio ↗
         </a>
       </p>
@@ -524,7 +545,7 @@ export async function sendStoreSaleNotificationEmail(order: Order) {
       subject: `✨ Nova venda! Pedido ${order.number} (${formatShippingPrice(
         order.total ?? 0
       )})`,
-      html,
+      html: body,
     },
     AbortSignal.timeout(10_000)
   )
@@ -537,7 +558,7 @@ export async function sendPaymentConflictAlertEmail(
   const storeEmail = process.env.STORE_NOTIFICATION_EMAIL
   if (!storeEmail) return
 
-  const html = `
+  const body = html`
     <!DOCTYPE html>
     <html>
     <head><meta charset="utf-8"></head>
@@ -559,9 +580,9 @@ export async function sendPaymentConflictAlertEmail(
       </div>
       <p><strong>O que fazer:</strong> Acesse imediatamente o aplicativo da <strong>InfinitePay</strong> e faça o estorno/reembolso integral para o cliente.</p>
       <p style="margin-top: 20px;">
-        <a href="https://ceramimandy.sanity.studio/structure/order;${
+        <a href="https://ceramimandy.sanity.studio/structure/order;${encodeURIComponent(
           order._id
-        }" style="background-color: #C53030; color: #fff; padding: 10px 20px; text-decoration: none; border-radius: 6px; font-weight: bold;">
+        )}" style="background-color: #C53030; color: #fff; padding: 10px 20px; text-decoration: none; border-radius: 6px; font-weight: bold;">
           Ver Pedido no Sanity Studio ↗
         </a>
       </p>
@@ -572,6 +593,6 @@ export async function sendPaymentConflictAlertEmail(
   await sendEmail({
     to: storeEmail,
     subject: `⚠️ URGENTE: Pagamento com conflito no pedido ${order.number}`,
-    html,
+    html: body,
   })
 }

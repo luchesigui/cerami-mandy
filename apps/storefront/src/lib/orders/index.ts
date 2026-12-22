@@ -87,7 +87,7 @@ export function parseCheckoutInput(body: unknown): CheckoutInput {
 
   const input: CheckoutInput = {
     customer: {
-      name: str(c.name),
+      name: str(c.name, 100),
       email: str(c.email).toLowerCase(),
       phone: str(c.phone, 30),
       cpf: str(c.cpf, 20),

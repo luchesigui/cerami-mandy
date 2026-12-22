@@ -83,3 +83,14 @@ describe("createOrder with pickup", () => {
     )
   })
 })
+
+describe("parseCheckoutInput", () => {
+  it("keeps at most 100 characters of the name", () => {
+    const { customer } = orders.parseCheckoutInput({
+      ...input,
+      customer: { ...FAKE_CUSTOMER, name: `Pessoa ${"a".repeat(200)}` },
+    })
+
+    expect(customer.name).toHaveLength(100)
+  })
+})
