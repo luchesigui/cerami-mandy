@@ -22,7 +22,9 @@ npm is the package manager. Scripts live in each `package.json`.
 
 ## Testing
 
-`npm test` in `apps/storefront` runs vitest (tests in `apps/storefront/test`): real queries against an in-memory Sanity, no network. Also verify with `npx tsc --noEmit`, `npm run lint` and `npm run build` there.
+`npm test` in `apps/storefront` runs vitest (tests in `apps/storefront/test`): real queries against an in-memory Sanity, no network. Also verify with `npm run typecheck`, `npm run lint` and `npm run build` there; the build fails on type and lint errors. In `studio-cerami-mandy`, run `npx tsc --noEmit` and `npx eslint .`.
+
+Pull requests and pushes to `main` run these checks, without the build, in `.github/workflows/ci.yml`.
 
 InfinitePay has no sandbox. With `INFINITEPAY_MOCK=true` the checkout link points to `/api/dev/infinitepay-checkout`, which pays instantly; the mock is ignored on the production deploy (`VERCEL_ENV=production`). Melhor Envio uses its sandbox while `MELHOR_ENVIO_ENV=sandbox`.
 
