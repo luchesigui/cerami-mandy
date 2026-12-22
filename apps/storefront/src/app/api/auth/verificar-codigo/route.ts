@@ -4,12 +4,20 @@ import { isValidEmail } from "@lib/br-documents"
 import { getOrCreateCustomer } from "@lib/auth/customer"
 import { verifyOtp } from "@lib/auth/otp"
 import { setSessionCookie } from "@lib/auth/session"
+import { clientIp } from "@lib/client-ip"
+import { rateLimitResponse } from "@lib/rate-limit"
+
+const WINDOW_MS = 10 * 60 * 1000
 
 export async function POST(req: NextRequest) {
   try {
-    const body = (await req.json()) as { email?: string; code?: string }
-    const email = body?.email?.toLowerCase().trim()
-    const code = body?.code?.trim()
+    const body = (await req.json().catch(() => null)) as {
+      email?: unknown
+      code?: unknown
+    } | null
+    const email =
+      typeof body?.email === "string" ? body.email.toLowerCase().trim() : ""
+    const code = typeof body?.code === "string" ? body.code.trim() : ""
 
     if (!email || !isValidEmail(email)) {
       return NextResponse.json({ error: "Informe um e-mail válido." }, { status: 400 })
@@ -19,9 +27,22 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Informe o código de 6 dígitos." }, { status: 400 })
     }
 
+    // Shared with sign-up: both check a code.
+    const limited = await rateLimitResponse(
+      [`code-check:ip:${clientIp(req)}`, { windowMs: WINDOW_MS, max: 30 }],
+      [`code-check:email:${email}`, { windowMs: WINDOW_MS, max: 10 }]
+    )
+    if (limited) return limited
+
     const verification = await verifyOtp(email, code)
     if (!verification.success) {
-      return NextResponse.json({ error: verification.error }, { status: 400 })
+      const { error, retryAfter } = verification
+      return retryAfter
+        ? NextResponse.json(
+            { error },
+            { status: 429, headers: { "Retry-After": String(retryAfter) } }
+          )
+        : NextResponse.json({ error }, { status: 400 })
     }
 
     // Get existing customer or create a new customer record
@@ -48,7 +69,11 @@ export async function POST(req: NextRequest) {
       },
     })
   } catch (err) {
-    console.error("[auth] verify-otp route error:", err)
+    console.error(
+      `[auth] verify-otp route error (${
+        err instanceof Error ? err.name : "unknown error"
+      })`
+    )
     return NextResponse.json({ error: "Não foi possível verificar o código agora." }, { status: 500 })
   }
 }

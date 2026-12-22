@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from "next/server"
 
+import { clientIp } from "@lib/client-ip"
+import { rateLimitResponse } from "@lib/rate-limit"
 import { isValidCep, normalizeCep } from "@lib/shipping/cep"
+
+// A purchase asks a few times; only a busy address reaches the shared count.
+const LIMIT = { windowMs: 10 * 60 * 1000, max: 60, sharedAfter: 20 }
 
 type ViaCepResponse = {
   logradouro?: string
@@ -11,7 +16,7 @@ type ViaCepResponse = {
 }
 
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: Promise<{ cep: string }> }
 ) {
   const cep = normalizeCep((await params).cep)
@@ -19,6 +24,9 @@ export async function GET(
   if (!isValidCep(cep)) {
     return NextResponse.json({ error: "CEP inválido." }, { status: 400 })
   }
+
+  const limited = await rateLimitResponse([`cep:ip:${clientIp(req)}`, LIMIT])
+  if (limited) return limited
 
   const res = await fetch(`https://viacep.com.br/ws/${cep}/json/`, {
     next: { revalidate: 60 * 60 * 24 },

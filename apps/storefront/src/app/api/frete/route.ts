@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 
+import { clientIp } from "@lib/client-ip"
+import { rateLimitResponse } from "@lib/rate-limit"
 import { isValidCep, normalizeCep } from "@lib/shipping/cep"
 import {
   quoteShipping,
@@ -11,6 +13,8 @@ import { BAG_PRODUCTS_QUERY } from "@/sanity/queries"
 import { serverClient } from "@/sanity/server-client"
 
 const MAX_ITEMS = 20
+// A purchase asks a few times; only a busy address reaches the shared count.
+const LIMIT = { windowMs: 10 * 60 * 1000, max: 120, sharedAfter: 30 }
 
 export async function POST(req: NextRequest) {
   const body = (await req.json().catch(() => null)) as {
@@ -36,6 +40,9 @@ export async function POST(req: NextRequest) {
       { status: 400 }
     )
   }
+
+  const limited = await rateLimitResponse([`frete:ip:${clientIp(req)}`, LIMIT])
+  if (limited) return limited
 
   const products = await serverClient.fetch(BAG_PRODUCTS_QUERY, {
     ids: productIds,

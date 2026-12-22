@@ -87,6 +87,7 @@ export type AuthOtp = {
   codeHash?: string
   expiresAt?: string
   attempts?: number
+  windowStartedAt?: string
   createdAt?: string
 }
 
@@ -909,13 +910,16 @@ export type CUSTOMER_AUTH_BY_EMAIL_QUERY_RESULT = {
 
 // Source: ../apps/storefront/src/sanity/queries.ts
 // Variable: AUTH_OTP_BY_ID_QUERY
-// Query: *[_type == "authOtp" && _id == $id][0] {    _id,    email,    codeHash,    expiresAt,    attempts  }
+// Query: *[_type == "authOtp" && _id == $id][0] {    _id,    _rev,    email,    codeHash,    expiresAt,    attempts,    windowStartedAt,    createdAt  }
 export type AUTH_OTP_BY_ID_QUERY_RESULT = {
   _id: string
+  _rev: string
   email: string | null
   codeHash: string | null
   expiresAt: string | null
   attempts: number | null
+  windowStartedAt: string | null
+  createdAt: string | null
 } | null
 
 // Source: ../apps/storefront/src/sanity/queries.ts
@@ -982,7 +986,7 @@ declare global {
     '\n  *[_type == "customer" && lower(email) == lower($email)][0] {\n    _id,\n    name,\n    email,\n    phone,\n    cpf,\n    address,\n    "hasPassword": defined(passwordHash),\n    createdAt,\n    updatedAt\n  }\n': CUSTOMER_BY_EMAIL_QUERY_RESULT
     '\n  *[_type == "customer" && _id == $id][0] {\n    _id,\n    name,\n    email,\n    phone,\n    cpf,\n    address,\n    "hasPassword": defined(passwordHash),\n    createdAt,\n    updatedAt\n  }\n': CUSTOMER_BY_ID_QUERY_RESULT
     '\n  *[_type == "customer" && lower(email) == lower($email)][0] {\n    _id,\n    name,\n    email,\n    passwordHash\n  }\n': CUSTOMER_AUTH_BY_EMAIL_QUERY_RESULT
-    '\n  *[_type == "authOtp" && _id == $id][0] {\n    _id,\n    email,\n    codeHash,\n    expiresAt,\n    attempts\n  }\n': AUTH_OTP_BY_ID_QUERY_RESULT
+    '\n  *[_type == "authOtp" && _id == $id][0] {\n    _id,\n    _rev,\n    email,\n    codeHash,\n    expiresAt,\n    attempts,\n    windowStartedAt,\n    createdAt\n  }\n': AUTH_OTP_BY_ID_QUERY_RESULT
     '\n  *[_type == "paymentEvent" && _id == $id][0] {\n    _id,\n    _rev,\n    orderId,\n    orderNumber,\n    transactionNsu,\n    slug,\n    receiptUrl,\n    source,\n    status,\n    outcome,\n    attempts,\n    lastError,\n    receivedAt,\n    alertSentAt\n  }\n': PAYMENT_EVENT_BY_ID_QUERY_RESULT
     '\n  *[_type == "order" && !(_id in path("drafts.**")) && !(_id in path("versions.**"))\n    && _id != $orderId\n    && (lower(payment.transactionNsu) == $nsu || count(processedEvents[lower(@) == $nsu]) > 0)]._id\n': OTHER_ORDERS_WITH_TRANSACTION_QUERY_RESULT
     '\n  *[_type == "product" && _id in $ids] {\n    _id,\n    _rev,\n    title,\n    inventory,\n    reservedBy,\n    reservedUntil\n  }\n': PIECE_LOCKS_QUERY_RESULT

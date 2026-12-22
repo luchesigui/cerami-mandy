@@ -6,6 +6,10 @@ import {
 } from "@lib/auth/customer"
 import { isValidPassword, verifyPassword } from "@lib/auth/password"
 import { getSession } from "@lib/auth/session"
+import { clientIp } from "@lib/client-ip"
+import { rateLimitResponse } from "@lib/rate-limit"
+
+const WINDOW_MS = 10 * 60 * 1000
 
 export async function POST(req: NextRequest) {
   const session = await getSession()
@@ -14,19 +18,27 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const body = (await req.json()) as {
-      currentPassword?: string
-      newPassword?: string
-    }
+    const body = (await req.json().catch(() => null)) as {
+      currentPassword?: unknown
+      newPassword?: unknown
+    } | null
 
-    const { currentPassword, newPassword } = body
+    const newPassword = body?.newPassword
+    const currentPassword =
+      typeof body?.currentPassword === "string" ? body.currentPassword : ""
 
-    if (!newPassword || !isValidPassword(newPassword)) {
+    if (typeof newPassword !== "string" || !isValidPassword(newPassword)) {
       return NextResponse.json(
-        { error: "A nova senha deve ter no mínimo 6 caracteres." },
+        { error: "A nova senha deve ter de 8 a 128 caracteres." },
         { status: 400 }
       )
     }
+
+    const limited = await rateLimitResponse(
+      [`password:ip:${clientIp(req)}`, { windowMs: WINDOW_MS, max: 20 }],
+      [`password:email:${session.email}`, { windowMs: WINDOW_MS, max: 10 }]
+    )
+    if (limited) return limited
 
     const customerAuth = await getCustomerAuthByEmail(session.email)
     if (!customerAuth) {
@@ -41,7 +53,7 @@ export async function POST(req: NextRequest) {
           { status: 400 }
         )
       }
-      if (!verifyPassword(currentPassword, customerAuth.passwordHash)) {
+      if (!(await verifyPassword(currentPassword, customerAuth.passwordHash))) {
         return NextResponse.json(
           { error: "Senha atual incorreta." },
           { status: 400 }
@@ -58,7 +70,11 @@ export async function POST(req: NextRequest) {
         : "Senha cadastrada com sucesso.",
     })
   } catch (err) {
-    console.error("[auth] senha route error:", err)
+    console.error(
+      `[auth] senha route error (${
+        err instanceof Error ? err.name : "unknown error"
+      })`
+    )
     return NextResponse.json(
       { error: "Não foi possível atualizar a senha agora." },
       { status: 500 }

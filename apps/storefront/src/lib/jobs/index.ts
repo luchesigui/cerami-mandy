@@ -1,5 +1,6 @@
 import "server-only"
 
+import { cleanupExpired } from "./cleanup"
 import { runPaymentsJob } from "./payments"
 
 export type JobCounts = Record<string, number>
@@ -7,7 +8,10 @@ export type JobCounts = Record<string, number>
 // Every job is safe to run twice, or at the same time as a customer.
 export type Job = { name: string; run: () => Promise<JobCounts> }
 
-export const JOBS: Job[] = [{ name: "payments", run: runPaymentsJob }]
+export const JOBS: Job[] = [
+  { name: "payments", run: runPaymentsJob },
+  { name: "cleanup", run: cleanupExpired },
+]
 
 // No job starts after this, so that the route can still answer.
 const START_DEADLINE_MS = 45_000

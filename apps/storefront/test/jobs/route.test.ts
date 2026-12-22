@@ -79,6 +79,7 @@ describe("the daily job route", () => {
             digested: 0,
             failed: 0,
           },
+          cleanup: { loginCodes: 0, rateLimits: 0 },
         },
       },
     })
@@ -94,7 +95,10 @@ describe("the daily job route", () => {
 
     expect(answer).toEqual({
       status: 500,
-      body: { ok: false, jobs: { payments: { error: true } } },
+      body: {
+        ok: false,
+        jobs: { payments: { error: true }, cleanup: { error: true } },
+      },
     })
   })
 })

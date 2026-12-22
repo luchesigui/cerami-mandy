@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { createFakeFetch } from "../support/fake-fetch"
 import { createFakeSanity, type FakeSanity } from "../support/fake-sanity"
@@ -22,6 +22,8 @@ let net: ReturnType<typeof createFakeFetch>
 let route: typeof import("@/app/api/auth/cadastrar/route")
 
 beforeEach(async () => {
+  // The start of a limiter window, so that no test straddles two of them.
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.parse("2030-01-01T12:00:00Z") })
   vi.resetModules()
   stubShopEnv()
   vi.stubEnv("RESEND_API_KEY", "fake-resend-key")
@@ -32,6 +34,10 @@ beforeEach(async () => {
   net = createFakeFetch()
   net.on(RESEND, () => ({ id: "fake" }))
   route = await import("@/app/api/auth/cadastrar/route")
+})
+
+afterEach(() => {
+  vi.useRealTimers()
 })
 
 const form = {
@@ -114,20 +120,20 @@ describe("POST /api/auth/cadastrar", () => {
     )
 
     expect(res.status).toBe(429)
-    expect(res.headers.get("Retry-After")).toBe("60")
+    expect(res.headers.get("Retry-After")).toBe("600")
     expect((await res.json()).error).toMatch(/Muitas tentativas/)
     expect(emails()).toHaveLength(4)
   })
 
-  it("stops sending from one IP after ten requests", async () => {
-    for (let i = 0; i < 10; i++) {
+  it("stops sending from one IP after twenty requests", async () => {
+    for (let i = 0; i < 20; i++) {
       const res = await post({ ...form, email: `p${i}@example.test` })
       expect(res.status).toBe(200)
     }
-    const res = await post({ ...form, email: "p10@example.test" })
+    const res = await post({ ...form, email: "p20@example.test" })
 
     expect(res.status).toBe(429)
-    expect(emails()).toHaveLength(10)
+    expect(emails()).toHaveLength(20)
   })
 
   it("still confirms a code after the sending limit is reached", async () => {

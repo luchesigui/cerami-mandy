@@ -323,8 +323,11 @@ export default function AccountPage() {
       return
     }
 
-    if (!passwordForm.newPassword || passwordForm.newPassword.length < 6) {
-      setPasswordError("A nova senha deve ter no mínimo 6 caracteres.")
+    if (
+      passwordForm.newPassword.trim().length < 8 ||
+      passwordForm.newPassword.length > 128
+    ) {
+      setPasswordError("A nova senha deve ter de 8 a 128 caracteres.")
       return
     }
 
@@ -929,7 +932,8 @@ export default function AccountPage() {
                   id="new-pwd"
                   type={showPasswordNew ? "text" : "password"}
                   required
-                  placeholder="Mínimo de 6 caracteres"
+                  placeholder="Mínimo de 8 caracteres"
+                  maxLength={128}
                   value={passwordForm.newPassword}
                   onChange={(e) => {
                     setPasswordForm((prev) => ({

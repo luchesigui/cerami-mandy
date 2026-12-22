@@ -69,7 +69,7 @@ function LoginForm() {
 
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [needsPasswordSetup, setNeedsPasswordSetup] = useState(false)
+  const [offerCode, setOfferCode] = useState(false)
   const [resendCooldown, setResendCooldown] = useState(0)
 
   // Countdown timer for resend
@@ -100,7 +100,7 @@ function LoginForm() {
 
     setLoading(true)
     setError(null)
-    setNeedsPasswordSetup(false)
+    setOfferCode(false)
 
     try {
       const res = await fetch("/api/auth/solicitar-codigo", {
@@ -162,6 +162,7 @@ function LoginForm() {
 
   const handleLoginWithPassword = async (e: React.FormEvent) => {
     e.preventDefault()
+    setOfferCode(false)
     const cleanEmail = email.toLowerCase().trim()
     if (!cleanEmail || !isValidEmail(cleanEmail)) {
       setError("Informe um e-mail válido.")
@@ -175,7 +176,6 @@ function LoginForm() {
 
     setLoading(true)
     setError(null)
-    setNeedsPasswordSetup(false)
 
     try {
       const res = await fetch("/api/auth/entrar-senha", {
@@ -187,9 +187,7 @@ function LoginForm() {
       const data = await res.json()
       if (!res.ok) {
         setError(data.error ?? "E-mail ou senha incorretos.")
-        if (data.needsPasswordSetup) {
-          setNeedsPasswordSetup(true)
-        }
+        setOfferCode(true)
         setLoading(false)
         return
       }
@@ -205,6 +203,7 @@ function LoginForm() {
 
   const handleSignup = async (e: React.FormEvent) => {
     e.preventDefault()
+    setOfferCode(false)
     const name = signupName.trim()
     const cleanEmail = signupEmail.toLowerCase().trim()
 
@@ -218,8 +217,8 @@ function LoginForm() {
       return
     }
 
-    if (!signupPassword || signupPassword.length < 6) {
-      setError("A senha deve ter no mínimo 6 caracteres.")
+    if (signupPassword.trim().length < 8 || signupPassword.length > 128) {
+      setError("A senha deve ter de 8 a 128 caracteres.")
       return
     }
 
@@ -240,12 +239,6 @@ function LoginForm() {
       const data = await res.json()
       if (!res.ok) {
         setError(data.error ?? "Não foi possível criar sua conta.")
-        if (data.hasPassword) {
-          // Switch to password login with this email
-          setEmail(cleanEmail)
-          setMode("entrar")
-          setStep("password")
-        }
         setLoading(false)
         return
       }
@@ -285,6 +278,13 @@ function LoginForm() {
       const data = await res.json()
       if (!res.ok) {
         setError(data.error ?? "Código inválido.")
+        if (data.hasPassword) {
+          // Switch to password login with this email
+          setEmail(signupEmail.toLowerCase().trim())
+          setMode("entrar")
+          setStep("password")
+          setOfferCode(true)
+        }
         setLoading(false)
         return
       }
@@ -399,7 +399,7 @@ function LoginForm() {
             className="mt-6 rounded-2xl border border-red-200 bg-red-50/70 p-3.5 text-center text-xs font-semibold text-red-700"
           >
             {error}
-            {needsPasswordSetup && (
+            {offerCode && (
               <div className="mt-2.5">
                 <button
                   type="button"
@@ -407,7 +407,7 @@ function LoginForm() {
                   disabled={loading}
                   className="rounded-full bg-[#13110C] px-4 py-1.5 text-xs font-bold text-white hover:opacity-90"
                 >
-                  Receber código por e-mail
+                  Entrar com código por e-mail
                 </button>
               </div>
             )}
@@ -474,7 +474,9 @@ function LoginForm() {
                     id="signup-password"
                     type={showSignupPassword ? "text" : "password"}
                     required
-                    placeholder="Mínimo de 6 caracteres"
+                    placeholder="Mínimo de 8 caracteres"
+                    autoComplete="new-password"
+                    maxLength={128}
                     value={signupPassword}
                     onChange={(e) => {
                       setSignupPassword(e.target.value)

@@ -27,9 +27,16 @@ export const authOtp = defineType({
     }),
     defineField({
       name: 'attempts',
-      title: 'Tentativas incorretas',
+      title: 'Tentativas na última hora',
       type: 'number',
       initialValue: 0,
+    }),
+    defineField({
+      name: 'windowStartedAt',
+      title: 'Início da contagem de tentativas',
+      description: 'As tentativas valem por uma hora, mesmo com um código novo.',
+      type: 'datetime',
+      readOnly: true,
     }),
     defineField({
       name: 'createdAt',

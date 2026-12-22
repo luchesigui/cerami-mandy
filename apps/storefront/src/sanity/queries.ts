@@ -175,10 +175,13 @@ export const CUSTOMER_AUTH_BY_EMAIL_QUERY = defineQuery(`
 export const AUTH_OTP_BY_ID_QUERY = defineQuery(`
   *[_type == "authOtp" && _id == $id][0] {
     _id,
+    _rev,
     email,
     codeHash,
     expiresAt,
-    attempts
+    attempts,
+    windowStartedAt,
+    createdAt
   }
 `)
 

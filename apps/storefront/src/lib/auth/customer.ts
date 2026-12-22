@@ -132,7 +132,7 @@ export async function getCustomerAuthByEmail(
 }
 
 export async function setCustomerPassword(id: string, plainPassword: string): Promise<void> {
-  const hash = hashPassword(plainPassword)
+  const hash = await hashPassword(plainPassword)
   const now = new Date().toISOString()
   await writeClient
     .patch(id)
@@ -147,7 +147,7 @@ export async function createCustomerWithPassword(input: {
 }): Promise<CustomerProfile> {
   const cleanEmail = input.email.toLowerCase().trim()
   const existing = await getCustomerByEmail(cleanEmail)
-  const hash = hashPassword(input.password)
+  const hash = await hashPassword(input.password)
   const now = new Date().toISOString()
 
   if (existing) {
@@ -155,9 +155,10 @@ export async function createCustomerWithPassword(input: {
       .patch(existing._id)
       .set({
         name: existing.name || input.name,
-        passwordHash: hash,
         updatedAt: now,
       })
+      // Sign-up never replaces a password.
+      .setIfMissing({ passwordHash: hash })
       .commit()
     return (await getCustomerById(existing._id)) ?? existing
   }
@@ -192,37 +193,18 @@ export async function createCustomerWithPassword(input: {
 
 export type VerifyCredentialsResult =
   | { success: true; customer: NonNullable<CUSTOMER_AUTH_BY_EMAIL_QUERY_RESULT> }
-  | {
-      success: false
-      error: string
-      needsPasswordSetup?: boolean
-      notFound?: boolean
-    }
+  | { success: false }
 
+// One failure for every reason: the caller must not learn which emails exist.
 export async function verifyCustomerCredentials(
   email: string,
   plainPassword: string
 ): Promise<VerifyCredentialsResult> {
   const cleanEmail = email.toLowerCase().trim()
   const record = await getCustomerAuthByEmail(cleanEmail)
+  const matches = await verifyPassword(plainPassword, record?.passwordHash)
 
-  if (!record) {
-    return { success: false, error: "Nenhum cadastro encontrado com este e-mail.", notFound: true }
-  }
-
-  if (!record.passwordHash) {
-    return {
-      success: false,
-      error:
-        "Este e-mail ainda não tem uma senha cadastrada. Entre com o código por e-mail para acessar e definir sua senha.",
-      needsPasswordSetup: true,
-    }
-  }
-
-  if (!verifyPassword(plainPassword, record.passwordHash)) {
-    return { success: false, error: "Senha incorreta." }
-  }
-
-  return { success: true, customer: record }
+  return record && matches
+    ? { success: true, customer: record }
+    : { success: false }
 }
-

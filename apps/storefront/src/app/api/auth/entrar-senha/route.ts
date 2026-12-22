@@ -2,12 +2,25 @@ import { NextRequest, NextResponse } from "next/server"
 
 import { isValidEmail } from "@lib/br-documents"
 import { verifyCustomerCredentials } from "@lib/auth/customer"
+import { MAX_LOGIN_PASSWORD_LENGTH } from "@lib/auth/password"
 import { setSessionCookie } from "@lib/auth/session"
+import { clientIp } from "@lib/client-ip"
+import { rateLimitResponse } from "@lib/rate-limit"
+
+const WINDOW_MS = 10 * 60 * 1000
+const GENERIC_ERROR = "E-mail ou senha incorretos."
+
+const refused = () =>
+  NextResponse.json({ error: GENERIC_ERROR }, { status: 400 })
 
 export async function POST(req: NextRequest) {
   try {
-    const body = (await req.json()) as { email?: string; password?: string }
-    const email = body?.email?.toLowerCase().trim()
+    const body = (await req.json().catch(() => null)) as {
+      email?: unknown
+      password?: unknown
+    } | null
+    const email =
+      typeof body?.email === "string" ? body.email.toLowerCase().trim() : ""
     const password = body?.password
 
     if (!email || !isValidEmail(email)) {
@@ -18,17 +31,16 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Informe a sua senha." }, { status: 400 })
     }
 
+    if (password.length > MAX_LOGIN_PASSWORD_LENGTH) return refused()
+
+    const limited = await rateLimitResponse(
+      [`login:ip:${clientIp(req)}`, { windowMs: WINDOW_MS, max: 30 }],
+      [`login:email:${email}`, { windowMs: WINDOW_MS, max: 10 }]
+    )
+    if (limited) return limited
+
     const result = await verifyCustomerCredentials(email, password)
-    if (!result.success) {
-      return NextResponse.json(
-        {
-          error: result.error,
-          needsPasswordSetup: result.needsPasswordSetup ?? false,
-          notFound: result.notFound ?? false,
-        },
-        { status: 400 }
-      )
-    }
+    if (!result.success) return refused()
 
     const { customer } = result
     await setSessionCookie({
@@ -46,7 +58,11 @@ export async function POST(req: NextRequest) {
       },
     })
   } catch (err) {
-    console.error("[auth] entrar-senha route error:", err)
+    console.error(
+      `[auth] entrar-senha route error (${
+        err instanceof Error ? err.name : "unknown error"
+      })`
+    )
     return NextResponse.json(
       { error: "Não foi possível realizar o login agora. Tente novamente." },
       { status: 500 }

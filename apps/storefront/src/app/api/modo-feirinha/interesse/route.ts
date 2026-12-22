@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { isValidEmail } from "@lib/br-documents"
-import { isRateLimited } from "@lib/rate-limit"
+import { clientIp } from "@lib/client-ip"
+import { rateLimitResponse } from "@lib/rate-limit"
 import { createFairInterest } from "@lib/fair-mode"
 
 export async function POST(request: Request) {
@@ -17,15 +18,13 @@ export async function POST(request: Request) {
       { error: "Informe um e-mail válido." },
       { status: 400 },
     )
-  const ip =
-    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown"
-  if (
-    isRateLimited(`fair-interest:${ip}`, { windowMs: 10 * 60 * 1000, max: 5 })
+  // Generous: at the fair many visitors share the same connection.
+  const windowMs = 10 * 60 * 1000
+  const limited = await rateLimitResponse(
+    [`fair-interest:ip:${clientIp(request)}`, { windowMs, max: 30 }],
+    [`fair-interest:email:${email.toLowerCase()}`, { windowMs, max: 10 }],
   )
-    return NextResponse.json(
-      { error: "Muitas tentativas. Tente novamente mais tarde." },
-      { status: 429 },
-    )
+  if (limited) return limited
   try {
     const result = await createFairInterest(productId, email)
     if (result === "missing")

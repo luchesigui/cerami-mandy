@@ -44,7 +44,7 @@ type SanityError = {
 
 // Sanity answers 409 when a revision moved or a document to create already exists.
 // A patched document that is gone is told by its type: the status is not documented.
-const isConflict = (err: unknown) => {
+export const isConflict = (err: unknown) => {
   const { statusCode, details } = (err ?? {}) as SanityError
   return (
     statusCode === 409 ||

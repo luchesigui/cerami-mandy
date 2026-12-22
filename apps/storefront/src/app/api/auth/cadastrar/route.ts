@@ -8,17 +8,31 @@ import {
 import { requestOtp, verifyOtp } from "@lib/auth/otp"
 import { isValidPassword } from "@lib/auth/password"
 import { setSessionCookie } from "@lib/auth/session"
-import { isRateLimited } from "@lib/rate-limit"
+import { clientIp } from "@lib/client-ip"
+import { rateLimitResponse } from "@lib/rate-limit"
 
 const WINDOW_MS = 10 * 60 * 1000
 // Asking for a code sends an email; confirming one has its own, larger budget.
+// The counters are shared with the code login.
 const LIMITS = {
-  send: { email: 4, ip: 10 },
+  send: { email: 4, ip: 20 },
   code: { email: 10, ip: 30 },
 }
 const MAX_NAME_LENGTH = 100
 
 const text = (value: unknown) => (typeof value === "string" ? value : "")
+
+function codeFailure(
+  { error, retryAfter }: { error: string; retryAfter?: number },
+  status: number
+) {
+  return retryAfter
+    ? NextResponse.json(
+        { error },
+        { status: 429, headers: { "Retry-After": String(retryAfter) } }
+      )
+    : NextResponse.json({ error }, { status })
+}
 
 export async function POST(req: NextRequest) {
   try {
@@ -49,7 +63,7 @@ export async function POST(req: NextRequest) {
 
     if (!password || !isValidPassword(password)) {
       return NextResponse.json(
-        { error: "A senha deve conter no mínimo 6 caracteres." },
+        { error: "A senha deve ter de 8 a 128 caracteres." },
         { status: 400 }
       )
     }
@@ -65,50 +79,24 @@ export async function POST(req: NextRequest) {
       )
     }
 
-    const ip =
-      req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-      req.headers.get("x-real-ip") ||
-      "127.0.0.1"
     const action = code ? "code" : "send"
-    // IP first, so a blocked IP does not use up the attempts of an address.
-    if (
-      isRateLimited(`signup-${action}:ip:${ip}`, {
-        windowMs: WINDOW_MS,
-        max: LIMITS[action].ip,
-      }) ||
-      isRateLimited(`signup-${action}:email:${email}`, {
-        windowMs: WINDOW_MS,
-        max: LIMITS[action].email,
-      })
-    ) {
-      return NextResponse.json(
-        {
-          error:
-            "Muitas tentativas em pouco tempo. Aguarde alguns minutos antes de tentar novamente.",
-        },
-        { status: 429, headers: { "Retry-After": "60" } }
-      )
-    }
+    const limited = await rateLimitResponse(
+      [
+        `code-${code ? "check" : "send"}:ip:${clientIp(req)}`,
+        { windowMs: WINDOW_MS, max: LIMITS[action].ip },
+      ],
+      [
+        `code-${code ? "check" : "send"}:email:${email}`,
+        { windowMs: WINDOW_MS, max: LIMITS[action].email },
+      ]
+    )
+    if (limited) return limited
 
-    const existingAuth = await getCustomerAuthByEmail(email)
-    if (existingAuth && existingAuth.passwordHash) {
-      return NextResponse.json(
-        {
-          error: "Este e-mail já possui uma conta com senha. Faça login com sua senha.",
-          hasPassword: true,
-        },
-        { status: 400 }
-      )
-    }
-
-    // Step 1: Send verification code to email if code not provided
+    // Step 1: send the code. Nothing here depends on whether the account exists.
     if (!code) {
       const otpRes = await requestOtp(email, { type: "signup", name })
       if (!otpRes.success) {
-        return NextResponse.json(
-          { error: otpRes.error ?? "Não foi possível enviar o código de validação." },
-          { status: 400 }
-        )
+        return codeFailure(otpRes, 500)
       }
 
       return NextResponse.json({
@@ -120,7 +108,21 @@ export async function POST(req: NextRequest) {
     // Step 2: Validate verification code
     const verification = await verifyOtp(email, cleanCode)
     if (!verification.success) {
-      return NextResponse.json({ error: verification.error }, { status: 400 })
+      return codeFailure(verification, 400)
+    }
+
+    // Only now is the person known to own the address. An existing password is
+    // left as it is, and no session starts from the sign-up form.
+    const existingAuth = await getCustomerAuthByEmail(email)
+    if (existingAuth?.passwordHash) {
+      return NextResponse.json(
+        {
+          error:
+            "Este e-mail já possui uma conta com senha. Entre com sua senha ou com um código por e-mail.",
+          hasPassword: true,
+        },
+        { status: 400 }
+      )
     }
 
     // Create or link customer with validated email and password
@@ -145,7 +147,11 @@ export async function POST(req: NextRequest) {
       },
     })
   } catch (err) {
-    console.error("[auth] cadastrar route error:", err)
+    console.error(
+      `[auth] cadastrar route error (${
+        err instanceof Error ? err.name : "unknown error"
+      })`
+    )
     return NextResponse.json(
       { error: "Não foi possível criar sua conta agora. Tente novamente." },
       { status: 500 }
