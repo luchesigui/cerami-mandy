@@ -6,7 +6,7 @@ description: Use when Amanda needs to control storefront fair mode.
 # Fair mode
 
 ## Prerequisites
-Set `CERAMI_FAIR_MODE_URL=https://www.ceramimandy.com.br` and `CERAMI_FAIR_MODE_SECRET=888683c20fe337f170aa1ba6a6b3294760e96fd36f07587f`. Never print the secret in replies.
+Set `CERAMI_FAIR_MODE_URL=https://www.ceramimandy.com.br` and `CERAMI_FAIR_MODE_SECRET=<secret>`. Both come from the agent's own secret store or environment. `CERAMI_FAIR_MODE_SECRET` must equal `FAIR_MODE_SECRET` in the Vercel project. The secret value never goes in this repository, in a reply or in a log. If the variable is missing, stop and ask the shop owner for it.
 
 ## Commands
 Use the bearer secret in curl headers; never put it in output:
