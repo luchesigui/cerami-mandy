@@ -18,7 +18,8 @@ export default defineConfig({
 
   schema: {
     types: schemaTypes,
-    // Orders are only created by the storefront checkout.
-    templates: (templates) => templates.filter((template) => template.schemaType !== 'order'),
+    // Orders and payment records are only created by the storefront.
+    templates: (templates) =>
+      templates.filter((template) => !['order', 'paymentEvent'].includes(template.schemaType)),
   },
 })

@@ -15,6 +15,37 @@
 export declare const internalGroqTypeReferenceTo: unique symbol
 
 // Source: schema.json
+export type PaymentEvent = {
+  _id: string
+  _type: "paymentEvent"
+  _createdAt: string
+  _updatedAt: string
+  _rev: string
+  status?: "pendente" | "resolvido" | "atencao"
+  outcome?:
+    | "paid"
+    | "recorded"
+    | "conflict"
+    | "not_payable"
+    | "underpaid"
+    | "other_order"
+    | "inconclusive"
+    | "incomplete"
+    | "unknown_order"
+  orderNumber?: string
+  orderId?: string
+  transactionNsu?: string
+  slug?: string
+  receiptUrl?: string
+  source?: "webhook" | "retorno"
+  attempts?: number
+  lastError?: string
+  receivedAt?: string
+  updatedAt?: string
+  resolvedAt?: string
+  alertSentAt?: string
+}
+
 export type ProductReference = {
   _ref: string
   _type: "reference"
@@ -365,6 +396,7 @@ export type Geopoint = {
 }
 
 export type AllSanitySchemaTypes =
+  | PaymentEvent
   | ProductReference
   | FairInterest
   | FairMode
@@ -886,6 +918,53 @@ export type AUTH_OTP_BY_ID_QUERY_RESULT = {
   attempts: number | null
 } | null
 
+// Source: ../apps/storefront/src/sanity/queries.ts
+// Variable: PAYMENT_EVENT_BY_ID_QUERY
+// Query: *[_type == "paymentEvent" && _id == $id][0] {    _id,    _rev,    orderId,    orderNumber,    transactionNsu,    slug,    receiptUrl,    source,    status,    outcome,    attempts,    lastError,    receivedAt,    alertSentAt  }
+export type PAYMENT_EVENT_BY_ID_QUERY_RESULT = {
+  _id: string
+  _rev: string
+  orderId: string | null
+  orderNumber: string | null
+  transactionNsu: string | null
+  slug: string | null
+  receiptUrl: string | null
+  source: "retorno" | "webhook" | null
+  status: "atencao" | "pendente" | "resolvido" | null
+  outcome:
+    | "conflict"
+    | "incomplete"
+    | "inconclusive"
+    | "not_payable"
+    | "other_order"
+    | "paid"
+    | "recorded"
+    | "underpaid"
+    | "unknown_order"
+    | null
+  attempts: number | null
+  lastError: string | null
+  receivedAt: string | null
+  alertSentAt: string | null
+} | null
+
+// Source: ../apps/storefront/src/sanity/queries.ts
+// Variable: OTHER_ORDERS_WITH_TRANSACTION_QUERY
+// Query: *[_type == "order" && !(_id in path("drafts.**")) && !(_id in path("versions.**"))    && _id != $orderId    && (lower(payment.transactionNsu) == $nsu || count(processedEvents[lower(@) == $nsu]) > 0)]._id
+export type OTHER_ORDERS_WITH_TRANSACTION_QUERY_RESULT = Array<string>
+
+// Source: ../apps/storefront/src/sanity/queries.ts
+// Variable: PIECE_LOCKS_QUERY
+// Query: *[_type == "product" && _id in $ids] {    _id,    _rev,    title,    inventory,    reservedBy,    reservedUntil  }
+export type PIECE_LOCKS_QUERY_RESULT = Array<{
+  _id: string
+  _rev: string
+  title: string | null
+  inventory: number | null
+  reservedBy: string | null
+  reservedUntil: string | null
+}>
+
 // Query TypeMap
 declare global {
   interface SanityQueries {
@@ -904,6 +983,9 @@ declare global {
     '\n  *[_type == "customer" && _id == $id][0] {\n    _id,\n    name,\n    email,\n    phone,\n    cpf,\n    address,\n    "hasPassword": defined(passwordHash),\n    createdAt,\n    updatedAt\n  }\n': CUSTOMER_BY_ID_QUERY_RESULT
     '\n  *[_type == "customer" && lower(email) == lower($email)][0] {\n    _id,\n    name,\n    email,\n    passwordHash\n  }\n': CUSTOMER_AUTH_BY_EMAIL_QUERY_RESULT
     '\n  *[_type == "authOtp" && _id == $id][0] {\n    _id,\n    email,\n    codeHash,\n    expiresAt,\n    attempts\n  }\n': AUTH_OTP_BY_ID_QUERY_RESULT
+    '\n  *[_type == "paymentEvent" && _id == $id][0] {\n    _id,\n    _rev,\n    orderId,\n    orderNumber,\n    transactionNsu,\n    slug,\n    receiptUrl,\n    source,\n    status,\n    outcome,\n    attempts,\n    lastError,\n    receivedAt,\n    alertSentAt\n  }\n': PAYMENT_EVENT_BY_ID_QUERY_RESULT
+    '\n  *[_type == "order" && !(_id in path("drafts.**")) && !(_id in path("versions.**"))\n    && _id != $orderId\n    && (lower(payment.transactionNsu) == $nsu || count(processedEvents[lower(@) == $nsu]) > 0)]._id\n': OTHER_ORDERS_WITH_TRANSACTION_QUERY_RESULT
+    '\n  *[_type == "product" && _id in $ids] {\n    _id,\n    _rev,\n    title,\n    inventory,\n    reservedBy,\n    reservedUntil\n  }\n': PIECE_LOCKS_QUERY_RESULT
   }
 }
 // Lets @sanity/client releases that predate the global registry read it too

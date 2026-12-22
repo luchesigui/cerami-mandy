@@ -11,7 +11,6 @@ import {
   maskPhone,
 } from "@lib/br-documents"
 import {
-  checkPayment,
   createCheckoutLink,
   isMockRefused,
   MOCK_REFUSED_HINT,
@@ -20,16 +19,11 @@ import {
 import { safeEqual } from "@lib/safe-equal"
 import { getOrCreateCustomer } from "@lib/auth/customer"
 import {
-  sendOrderConfirmationEmail,
   sendOrderShippedEmail,
-  sendPaymentConflictAlertEmail,
-  sendStoreSaleNotificationEmail,
 } from "@lib/email"
 import { isValidCep, normalizeCep } from "@lib/shipping/cep"
 import { getSiteUrl } from "@lib/util/deploy-env"
 import {
-  checkoutAndGenerateShipment,
-  createShipmentCart,
   quoteShipping,
   ShippingQuoteError,
   type ShippingPackage,
@@ -48,9 +42,18 @@ import {
 import { serverClient } from "@/sanity/server-client"
 import { writeClient } from "@/sanity/write-client"
 
-import type { ORDER_BY_ID_QUERY_RESULT } from "../../../sanity.types"
+import { closeOrder } from "./payment"
+import {
+  existingDrafts,
+  getOrder,
+  patchOrder,
+  type Order,
+} from "./store"
 
-export type Order = NonNullable<ORDER_BY_ID_QUERY_RESULT>
+export { closeOrder, confirmPayment } from "./payment"
+export type { PaymentHint, PaymentOutcome } from "./payment"
+export { generateShipmentForOrder } from "./shipment"
+export { getOrder, RevisionConflictError, type Order } from "./store"
 
 // InfinitePay links never expire, so the reservation window is ours to enforce:
 // /pedido/[id]/pagar only redirects to the link while it is valid.
@@ -151,15 +154,6 @@ async function nextOrderNumber() {
     | { value?: number }
     | undefined
   return `CM-${counter?.value ?? FIRST_ORDER_NUMBER}`
-}
-
-// A draft published after a checkout write would overwrite it, so drafts get the same patch.
-async function existingDrafts(ids: string[]) {
-  if (!ids.length) return new Set<string>()
-  const found = await writeClient.fetch<string[]>(`*[_id in $ids]._id`, {
-    ids: ids.map((id) => `drafts.${id}`),
-  })
-  return new Set(found)
 }
 
 export async function createOrder(input: CheckoutInput) {
@@ -355,16 +349,15 @@ export async function createOrder(input: CheckoutInput) {
           : undefined,
     })
 
-    await writeClient
-      .patch(orderId)
-      .set({
+    await patchOrder(writeClient.transaction(), orderId, (patch) =>
+      patch.set({
         payment: {
           provider: "infinitepay",
           checkoutUrl,
           expiresAt: reservedUntil,
         },
       })
-      .commit()
+    ).commit()
 
     // Ensure customer account is created or updated in Sanity
     getOrCreateCustomer({
@@ -378,7 +371,10 @@ export async function createOrder(input: CheckoutInput) {
     )
   } catch (err) {
     console.error("[checkout] payment link failed:", (err as Error).message)
-    await closeOrder(orderId, "cancelado")
+    // The reservation expires by itself if this fails.
+    await closeOrder(orderId, "cancelado").catch((closeError) =>
+      console.error("[checkout] order not cancelled:", closeError.message)
+    )
     if (err instanceof PaymentProviderError) {
       throw new OrderError(
         "Não foi possível gerar o pagamento agora. Tente novamente.",
@@ -389,302 +385,6 @@ export async function createOrder(input: CheckoutInput) {
   }
 
   return { orderId, accessToken }
-}
-
-export function getOrder(orderId: string) {
-  return writeClient.fetch(ORDER_BY_ID_QUERY, { id: orderId })
-}
-
-// Releases reservations still held by this order and sets its final status.
-async function closeOrder(orderId: string, status: "cancelado" | "expirado") {
-  const order = await getOrder(orderId)
-  if (!order || order.status !== "aguardando_pagamento") return
-
-  const productIds = (order.items ?? []).flatMap((item) =>
-    item.productId ? [item.productId] : []
-  )
-  const heldIds = await writeClient.fetch<string[]>(
-    `*[_id in $ids && reservedBy == $orderId]._id`,
-    {
-      ids: [...productIds, ...productIds.map((id) => `drafts.${id}`)],
-      orderId,
-    }
-  )
-
-  const tx = writeClient
-    .transaction()
-    .patch(orderId, (patch) => patch.ifRevisionId(order._rev).set({ status }))
-  for (const id of heldIds) {
-    tx.patch(id, (patch) => patch.unset(["reservedUntil", "reservedBy"]))
-  }
-  await tx.commit()
-}
-
-export type PaymentDetails = {
-  transactionNsu: string
-  slug: string
-  captureMethod: string
-  installments: number
-  paidAmount: number
-  receiptUrl?: string
-}
-
-async function markOrderPaid(orderId: string, details: PaymentDetails) {
-  const order = await getOrder(orderId)
-  if (!order) return null
-  if (order.processedEvents?.includes(details.transactionNsu)) return order
-  if (order.status !== "aguardando_pagamento" && order.status !== "expirado") {
-    return order
-  }
-
-  const productIds = (order.items ?? []).flatMap((item) =>
-    item.productId ? [item.productId] : []
-  )
-  const products = await writeClient.fetch<
-    {
-      _id: string
-      title?: string
-      inventory?: number
-      reservedBy?: string
-      reservedUntil?: string
-    }[]
-  >(`*[_id in $ids]{ _id, title, inventory, reservedBy, reservedUntil }`, {
-    ids: productIds,
-  })
-  const now = new Date()
-  // A late payment (the customer kept the checkout tab open past the reservation)
-  // can collide with someone else's purchase of the same unique piece.
-  const conflicting = products.filter(
-    (p) =>
-      !p.inventory ||
-      (p.reservedBy &&
-        p.reservedBy !== orderId &&
-        p.reservedUntil &&
-        new Date(p.reservedUntil) > now)
-  )
-
-  const paidAt = now.toISOString()
-  const payment = {
-    "payment.paidAt": paidAt,
-    "payment.transactionNsu": details.transactionNsu,
-    "payment.slug": details.slug,
-    "payment.captureMethod": details.captureMethod,
-    "payment.installments": details.installments,
-    "payment.paidAmount": details.paidAmount / 100,
-    ...(details.receiptUrl ? { "payment.receiptUrl": details.receiptUrl } : {}),
-  }
-
-  const tx = writeClient.transaction().patch(orderId, (patch) =>
-    patch
-      .ifRevisionId(order._rev)
-      .set({
-        ...payment,
-        status: conflicting.length ? "pago_conflito" : "pago",
-        ...(conflicting.length
-          ? {
-              conflictNote: `Já vendida(s) ou reservada(s) por outro pedido: ${conflicting
-                .map((p) => p.title)
-                .join(", ")}`,
-            }
-          : {}),
-      })
-      .setIfMissing({ processedEvents: [] })
-      .append("processedEvents", [details.transactionNsu])
-  )
-
-  if (!conflicting.length) {
-    const drafts = await existingDrafts(productIds)
-    for (const id of [...productIds, ...productIds.map((p) => `drafts.${p}`)]) {
-      if (id.startsWith("drafts.") && !drafts.has(id)) continue
-      tx.patch(id, (patch) =>
-        patch
-          .set({ inventory: 0, soldAt: paidAt })
-          .unset(["reservedUntil", "reservedBy"])
-      )
-    }
-  }
-
-  await tx.commit()
-  console.info(
-    `[orders] ${order.number} ${
-      conflicting.length ? "paid with conflict" : "paid"
-    }`
-  )
-
-  const updatedOrder = await getOrder(orderId)
-  if (updatedOrder) {
-    const baseUrl = getSiteUrl()
-    if (conflicting.length) {
-      sendPaymentConflictAlertEmail(
-        updatedOrder,
-        `Já vendida(s) ou reservada(s) por outro pedido: ${conflicting
-          .map((p) => p.title)
-          .join(", ")}`
-      ).catch((err) => console.error("[orders] conflict email failed:", err))
-    } else {
-      sendOrderConfirmationEmail(updatedOrder, baseUrl).catch((err) =>
-        console.error("[orders] customer confirmation email failed:", err)
-      )
-      if (
-        updatedOrder.shipping?.serviceId &&
-        updatedOrder.shipping.serviceId > 0
-      ) {
-        generateShipmentForOrder(updatedOrder).catch((err) =>
-          console.error("[orders] automatic shipment generation failed:", err)
-        )
-      }
-      try {
-        if (!(await sendStoreSaleNotificationEmail(updatedOrder))) {
-          console.error("[orders] store sale notification was not sent")
-        }
-      } catch (err) {
-        console.error(
-          `[orders] store sale notification email failed (${
-            err instanceof Error ? err.name : "unknown error"
-          })`
-        )
-      }
-    }
-  }
-
-  return updatedOrder
-}
-
-export async function generateShipmentForOrder({ _id, number }: Order) {
-  // The caller's copy may be old; the stored order says whether a label is due.
-  const order = await getOrder(_id)
-  if (order?.status !== "pago" || order.shipping?.melhorEnvioOrderId) {
-    console.info(
-      `[orders] no shipment due for order ${number} (not paid or already has a label)`
-    )
-    return null
-  }
-
-  const serviceId = order.shipping?.serviceId
-  if (!serviceId || serviceId <= 0) {
-    console.info(
-      `[orders] skipping shipment generation for order ${order.number} (pickup or no service)`
-    )
-    return null
-  }
-
-  if (!order.customer || !order.address) {
-    console.warn(
-      `[orders] cannot generate shipment for ${order.number}: missing customer or address`
-    )
-    return null
-  }
-
-  const productIds = (order.items ?? []).flatMap((i) =>
-    i.productId ? [i.productId] : []
-  )
-  const products = await writeClient.fetch<
-    Array<{
-      _id: string
-      title?: string
-      shipping?: {
-        weightGrams?: number
-        heightCm?: number
-        widthCm?: number
-        lengthCm?: number
-      }
-    }>
-  >(`*[_id in $ids]{ _id, title, shipping }`, { ids: productIds })
-
-  const packages: ShippingPackage[] = []
-  for (const item of order.items ?? []) {
-    const p = products.find((prod) => prod._id === item.productId)
-    const s = p?.shipping
-    packages.push({
-      id: item.productId || order._id,
-      price: item.price ?? 0,
-      weightGrams: s?.weightGrams || 600,
-      heightCm: s?.heightCm || 12,
-      widthCm: s?.widthCm || 12,
-      lengthCm: s?.lengthCm || 19,
-    })
-  }
-
-  try {
-    const cart = await createShipmentCart({
-      serviceId,
-      recipient: {
-        name: order.customer.name || "",
-        phone: order.customer.phone || "",
-        email: order.customer.email || "",
-        document: order.customer.cpf || "",
-        address: order.address.street || "",
-        number: order.address.number || "",
-        complement: order.address.complement || "",
-        district: order.address.neighborhood || "",
-        city: order.address.city || "",
-        state: order.address.state || "",
-        postalCode: order.address.cep || "",
-      },
-      packages,
-      items: (order.items ?? []).map((i) => ({
-        title: i.title || "Peça de cerâmica",
-        price: i.price ?? 0,
-      })),
-      insuranceValue: order.subtotal ?? undefined,
-    })
-
-    console.info(
-      `[orders] order ${order.number} added to Melhor Envio cart: ${cart.id}`
-    )
-
-    const shipment = await checkoutAndGenerateShipment(cart.id)
-
-    const patchData: Record<string, unknown> = {
-      "shipping.melhorEnvioOrderId": cart.id,
-    }
-    if (shipment.labelUrl) {
-      patchData["shipping.labelUrl"] = shipment.labelUrl
-    }
-    if (shipment.trackingCode) {
-      patchData.trackingCode = shipment.trackingCode
-    }
-
-    await writeClient.patch(order._id).set(patchData).commit()
-    console.info(
-      `[orders] shipment saved to order ${order.number}: status=${shipment.status}`
-    )
-    return shipment
-  } catch (err) {
-    console.error(
-      `[orders] failed to generate shipment for order ${order.number}:`,
-      err
-    )
-    return null
-  }
-}
-
-// Confirms a payment reported by the webhook or the redirect. Their data is only a
-// hint: payment_check is the source of truth, and it must cover the order total.
-export async function confirmPayment(
-  order: Order,
-  hint: { transactionNsu: string; slug: string; receiptUrl?: string }
-) {
-  if (!hint.transactionNsu || !hint.slug) return order
-  const check = await checkPayment({
-    orderNsu: order._id.replace(/^order\./, ""),
-    transactionNsu: hint.transactionNsu,
-    slug: hint.slug,
-  })
-  if (!check.paid || check.amount < toCents(order.total ?? 0)) {
-    console.warn(`[orders] ${order.number}: payment_check not paid`, check)
-    return order
-  }
-  return (
-    (await markOrderPaid(order._id, {
-      transactionNsu: hint.transactionNsu,
-      slug: hint.slug,
-      captureMethod: check.captureMethod,
-      installments: check.installments,
-      paidAmount: check.paidAmount,
-      receiptUrl: hint.receiptUrl,
-    })) ?? order
-  )
 }
 
 // Ends the reservation once its window is over. A payment that still arrives later
@@ -820,7 +520,9 @@ export async function notifyOrderShipped(
 
   if (!options?.toEmail) {
     const shippedEmailSentAt = new Date().toISOString()
-    await writeClient.patch(order._id).set({ shippedEmailSentAt }).commit()
+    await patchOrder(writeClient.transaction(), order._id, (patch) =>
+      patch.set({ shippedEmailSentAt })
+    ).commit()
     order = { ...order, shippedEmailSentAt }
   }
 

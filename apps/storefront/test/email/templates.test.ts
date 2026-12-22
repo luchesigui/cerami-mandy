@@ -123,6 +123,14 @@ const ADDRESS_FIELDS = [
   "cep",
 ]
 
+const alert = (order: Order) =>
+  email.sendOwnerAlertEmail({
+    reason: "conflict",
+    order,
+    transactionNsu:
+      order === markedOrder ? marker("transaction") : "txn-test",
+  })
+
 type Case = {
   run: () => Promise<unknown>
   // Fields of the marked data that the email shows.
@@ -193,10 +201,16 @@ const marked: Record<string, Case> = {
       ...ADDRESS_FIELDS,
     ],
   },
-  sendPaymentConflictAlertEmail: {
-    run: () =>
-      email.sendPaymentConflictAlertEmail(markedOrder, marker("note")),
-    shows: ["number", "note", "customerName", "customerEmail", "phone"],
+  sendOwnerAlertEmail: {
+    run: () => alert(markedOrder),
+    shows: [
+      "number",
+      "transaction",
+      "conflictNote",
+      "customerName",
+      "customerEmail",
+      "phone",
+    ],
   },
 }
 
@@ -222,7 +236,7 @@ describe("email templates with markup in the data", () => {
     expect(sent().html).toContain("&lt;x-")
 
     net.calls.length = 0
-    await email.sendPaymentConflictAlertEmail(markedOrder, marker("note"))
+    await alert(markedOrder)
     expect(sent().html).toContain("&quot;q&quot; &#39;a&#39; &amp;")
   })
 
@@ -238,6 +252,20 @@ describe("email templates with markup in the data", () => {
     expect(html).toContain(
       `?t=${encodeURIComponent(marker("token")).replace(/'/g, "&#39;")}"`
     )
+  })
+
+  it("shows an alert about an unknown order as text", async () => {
+    await email.sendOwnerAlertEmail({
+      reason: "unknown_order",
+      order: null,
+      orderNumber: marker("number"),
+      transactionNsu: marker("transaction"),
+    })
+    const { html } = sent()
+
+    expect(html).not.toContain("<x-")
+    expect(html).toContain(escaped("number"))
+    expect(html).toContain(escaped("transaction"))
   })
 
   it("keeps a subject on one line, without escaping it", async () => {
@@ -313,8 +341,8 @@ const ordinary: Record<string, { run: () => Promise<unknown>; has: string[] }> =
         "structure/order;order.00000000-0000-4000-8000-000000000001",
       ],
     },
-    sendPaymentConflictAlertEmail: {
-      run: () => email.sendPaymentConflictAlertEmail(ordinaryOrder),
+    sendOwnerAlertEmail: {
+      run: () => alert(ordinaryOrder),
       has: ["CM-1001", "Peça não estava mais disponível.", "Maria de Teste"],
     },
   }

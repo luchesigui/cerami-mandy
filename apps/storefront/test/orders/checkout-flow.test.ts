@@ -70,7 +70,7 @@ describe("a pickup checkout, from the bag to the paid order", () => {
     if (!order) throw new Error("order was not created")
 
     const hint = { transactionNsu: "txn-test", slug: "slug-test" }
-    const paid = await orders.confirmPayment(order, hint)
+    const { order: paid } = await orders.confirmPayment(order, hint)
     // The customer's email is sent without being awaited.
     await vi.waitFor(() => expect(sentEmails()).toHaveLength(2))
 

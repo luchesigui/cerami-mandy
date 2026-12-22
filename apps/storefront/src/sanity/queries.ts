@@ -181,3 +181,41 @@ export const AUTH_OTP_BY_ID_QUERY = defineQuery(`
     attempts
   }
 `)
+
+export const PAYMENT_EVENT_BY_ID_QUERY = defineQuery(`
+  *[_type == "paymentEvent" && _id == $id][0] {
+    _id,
+    _rev,
+    orderId,
+    orderNumber,
+    transactionNsu,
+    slug,
+    receiptUrl,
+    source,
+    status,
+    outcome,
+    attempts,
+    lastError,
+    receivedAt,
+    alertSentAt
+  }
+`)
+
+// Orders paid before payment events existed only say so on themselves.
+export const OTHER_ORDERS_WITH_TRANSACTION_QUERY = defineQuery(`
+  *[_type == "order" && !(_id in path("drafts.**")) && !(_id in path("versions.**"))
+    && _id != $orderId
+    && (lower(payment.transactionNsu) == $nsu || count(processedEvents[lower(@) == $nsu]) > 0)]._id
+`)
+
+// Selected by exact id, so the caller asks for drafts by their own ids.
+export const PIECE_LOCKS_QUERY = defineQuery(`
+  *[_type == "product" && _id in $ids] {
+    _id,
+    _rev,
+    title,
+    inventory,
+    reservedBy,
+    reservedUntil
+  }
+`)

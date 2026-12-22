@@ -7,8 +7,8 @@ import {
   getOrder,
   hasOrderAccess,
   toPublicOrder,
+  type Order,
 } from "@lib/orders"
-import { PaymentProviderError } from "@lib/payments/infinitepay"
 
 const UUID = /^[0-9a-f-]{36}$/
 
@@ -36,20 +36,38 @@ export async function GET(
   const transactionNsu = search.get("transaction_nsu")
   const slug = search.get("slug")
 
-  try {
-    if (transactionNsu && slug) {
-      order = await confirmPayment(order, {
-        transactionNsu,
-        slug,
-        receiptUrl: search.get("receipt_url") ?? undefined,
-      })
-    }
-  } catch (err) {
-    // Keep showing the last known state; the webhook may still confirm it.
-    if (!(err instanceof PaymentProviderError)) throw err
-    console.error("[pedidos]", err.message)
+  // A failure here must not hide an order that can still be read.
+  const reload = async (current: Order, err: unknown) => {
+    console.error(
+      `[pedidos] ${current.number}: ${
+        err instanceof Error ? `${err.name}: ${err.message}` : "unknown error"
+      }`
+    )
+    return (await getOrder(current._id)) ?? current
   }
 
-  order = await expireIfOverdue(order)
+  if (transactionNsu && slug) {
+    const receiptUrl = search.get("receipt_url")
+    try {
+      // The webhook may still confirm it if this does not.
+      order = (
+        await confirmPayment(order, {
+          transactionNsu: transactionNsu.slice(0, 500),
+          slug: slug.slice(0, 500),
+          receiptUrl: /^https?:\/\//.test(receiptUrl ?? "")
+            ? receiptUrl!
+            : undefined,
+        })
+      ).order
+    } catch (err) {
+      order = await reload(order, err)
+    }
+  }
+
+  try {
+    order = await expireIfOverdue(order)
+  } catch (err) {
+    order = await reload(order, err)
+  }
   return NextResponse.json(toPublicOrder(order))
 }

@@ -248,6 +248,8 @@ const PARAMS = {
   categoryId: "category-1",
   number: "CM-1001",
   email: "cliente@example.test",
+  orderId: "order.00000000-0000-4000-8000-000000000001",
+  nsu: "txn-test",
 }
 
 describe("application queries", () => {

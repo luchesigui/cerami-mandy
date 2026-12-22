@@ -97,7 +97,7 @@ describe("the shop's sale notification", () => {
       (call.body as Email).to.join() === STORE_EMAIL ? answer() : { id: "fake" }
     )
 
-    const paid = await pay()
+    const { order: paid } = await pay()
 
     expect(paid.status).toBe("pago")
     expectPaid()
@@ -112,7 +112,7 @@ describe("the shop's sale notification", () => {
   it("does not undo the payment when the shop address is not set", async () => {
     vi.stubEnv("STORE_NOTIFICATION_EMAIL", "")
 
-    const paid = await pay()
+    const { order: paid } = await pay()
 
     expect(paid.status).toBe("pago")
     expectPaid()

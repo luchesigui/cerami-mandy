@@ -1,6 +1,6 @@
 import "server-only"
 
-import type { Order } from "@lib/orders"
+import type { Order } from "@lib/orders/store"
 import { formatShippingPrice } from "@/sanity/format"
 import { html, type SafeHtml } from "./html"
 
@@ -8,6 +8,8 @@ type SendEmailPayload = {
   to: string
   subject: string
   html: SafeHtml
+  // Resend sends one email for requests that share a key.
+  idempotencyKey?: string
 }
 
 // Subjects are plain text: not escaped, only kept on one line.
@@ -15,7 +17,7 @@ const oneLine = (text: string) =>
   text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ")
 
 async function sendEmail(
-  { to, subject, html }: SendEmailPayload,
+  { to, subject, html, idempotencyKey }: SendEmailPayload,
   signal?: AbortSignal
 ): Promise<boolean> {
   const apiKey = process.env.RESEND_API_KEY
@@ -33,6 +35,7 @@ async function sendEmail(
       headers: {
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
+        ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
       },
       body: JSON.stringify({
         from,
@@ -551,48 +554,118 @@ export async function sendStoreSaleNotificationEmail(order: Order) {
   )
 }
 
-export async function sendPaymentConflictAlertEmail(
-  order: Order,
-  note?: string
+const OWNER_ALERTS = {
+  conflict: {
+    subject: "Pagamento com conflito",
+    what: "O pagamento entrou, mas a peça já tinha sido vendida ou reservada para outra pessoa.",
+    todo: "Faça o estorno integral no app da InfinitePay e avise o cliente.",
+  },
+  not_payable: {
+    subject: "Pagamento em pedido que não podia receber",
+    what: "Entrou um pagamento para um pedido cancelado, já enviado ou já pago por outra transação.",
+    todo: "Confira a transação no app da InfinitePay e faça o estorno ao cliente.",
+  },
+  underpaid: {
+    subject: "Pagamento menor que o total",
+    what: "O valor pago é menor que o total do pedido, por isso o pedido não foi marcado como pago.",
+    todo: "Confira o valor no app da InfinitePay e faça o estorno ou combine a diferença com o cliente.",
+  },
+  other_order: {
+    subject: "Transação repetida em dois pedidos",
+    what: "Uma transação já ligada a outro pedido foi informada para este. O pedido não foi alterado.",
+    todo: "Antes de enviar ou estornar, confira no app da InfinitePay se entrou um ou dois pagamentos.",
+  },
+  inconclusive: {
+    subject: "Pagamento não confirmado",
+    what: "A InfinitePay avisou de um pagamento que a loja não conseguiu confirmar.",
+    todo: "Confira no app da InfinitePay se o dinheiro entrou.",
+  },
+  incomplete: {
+    subject: "Aviso de pagamento incompleto",
+    what: "Chegou um aviso de pagamento sem todos os dados, por isso a loja não conseguiu confirmá-lo.",
+    todo: "Confira no app da InfinitePay se o dinheiro entrou e atualize o pedido.",
+  },
+  unknown_order: {
+    subject: "Pagamento de pedido não encontrado",
+    what: "Chegou um aviso de pagamento para um pedido que a loja não encontrou.",
+    todo: "Confira no app da InfinitePay se o dinheiro entrou e, se entrou, faça o estorno ou combine com o cliente.",
+  },
+}
+
+export type OwnerAlertReason = keyof typeof OWNER_ALERTS
+
+// Everything that needs the owner's attention. Repeating an alert has to produce
+// the same content, or Resend refuses the idempotency key.
+export async function sendOwnerAlertEmail(
+  alert: {
+    reason: OwnerAlertReason
+    order: Order | null
+    orderNumber?: string | null
+    transactionNsu?: string | null
+  },
+  idempotencyKey?: string
 ) {
   const storeEmail = process.env.STORE_NOTIFICATION_EMAIL
-  if (!storeEmail) return
+  if (!storeEmail) {
+    console.error("[email] STORE_NOTIFICATION_EMAIL not set; alert skipped")
+    return false
+  }
+
+  const { subject, what, todo } = OWNER_ALERTS[alert.reason]
+  const { order } = alert
+  const number = order?.number ?? alert.orderNumber
 
   const body = html`
     <!DOCTYPE html>
     <html>
     <head><meta charset="utf-8"></head>
     <body style="font-family: sans-serif; padding: 20px; color: #13110C; background-color: #FFF5F5;">
-      <h2 style="color: #C53030;">⚠️ AÇÃO NECESSÁRIA: Pagamento com Conflito!</h2>
-      <p>Um pagamento foi concluído para o pedido <strong>${
-        order.number
-      }</strong>, mas a reserva havia expirado e a peça já foi vendida ou reservada para outra pessoa.</p>
+      <h2 style="color: #C53030;">⚠️ AÇÃO NECESSÁRIA: ${subject}</h2>
+      <p>${what}</p>
       <div style="background: #fff; border-left: 4px solid #C53030; padding: 15px; margin: 15px 0;">
-        <p><strong>Detalhes do Conflito:</strong> ${
-          note || order.conflictNote || "Peça não estava mais disponível."
+        <p><strong>Pedido:</strong> ${number || "não identificado"}</p>
+        <p><strong>Id da transação:</strong> ${
+          alert.transactionNsu || "não informado"
         }</p>
-        <p><strong>Valor Pago:</strong> ${formatShippingPrice(
-          order.total ?? 0
-        )}</p>
+        ${
+          order &&
+          html`<p><strong>Total do pedido:</strong> ${formatShippingPrice(
+              order.total ?? 0
+            )}</p>
         <p><strong>Cliente:</strong> ${order.customer?.name} (${
-    order.customer?.email
-  }, ${order.customer?.phone})</p>
+              order.customer?.email
+            }, ${order.customer?.phone})</p>`
+        }
+        ${
+          alert.reason === "conflict" &&
+          html`<p><strong>Detalhes:</strong> ${
+            order?.conflictNote || "Peça não estava mais disponível."
+          }</p>`
+        }
       </div>
-      <p><strong>O que fazer:</strong> Acesse imediatamente o aplicativo da <strong>InfinitePay</strong> e faça o estorno/reembolso integral para o cliente.</p>
-      <p style="margin-top: 20px;">
+      <p><strong>O que fazer:</strong> ${todo}</p>
+      <p>Depois de resolver, mude o status do registro de pagamento para "Resolvido" no Sanity Studio.</p>
+      ${
+        order &&
+        html`<p style="margin-top: 20px;">
         <a href="https://ceramimandy.sanity.studio/structure/order;${encodeURIComponent(
           order._id
         )}" style="background-color: #C53030; color: #fff; padding: 10px 20px; text-decoration: none; border-radius: 6px; font-weight: bold;">
           Ver Pedido no Sanity Studio ↗
         </a>
-      </p>
+      </p>`
+      }
     </body>
     </html>
   `
 
-  await sendEmail({
-    to: storeEmail,
-    subject: `⚠️ URGENTE: Pagamento com conflito no pedido ${order.number}`,
-    html: body,
-  })
+  return sendEmail(
+    {
+      to: storeEmail,
+      subject: `⚠️ ${subject}${number ? `: pedido ${number}` : ""}`,
+      html: body,
+      idempotencyKey,
+    },
+    AbortSignal.timeout(10_000)
+  )
 }
