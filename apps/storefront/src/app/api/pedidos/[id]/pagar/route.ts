@@ -1,6 +1,12 @@
 import { NextRequest, NextResponse } from "next/server"
 
-import { canPay, getOrder, hasOrderAccess } from "@lib/orders"
+import { getSession } from "@lib/auth/session"
+import {
+  canAccessOrder,
+  canPay,
+  getOrder,
+  hasOrderAccess,
+} from "@lib/orders"
 
 const UUID = /^[0-9a-f-]{36}$/
 
@@ -15,7 +21,7 @@ export async function GET(
   const back = req.nextUrl.searchParams.get("back") ?? ""
   const order = UUID.test(id) ? await getOrder(`order.${id}`) : null
 
-  if (!order || !hasOrderAccess(order, token)) {
+  if (!order || !canAccessOrder(order, token, await getSession())) {
     return NextResponse.json({ error: "Pedido não encontrado." }, { status: 404 })
   }
 
@@ -27,8 +33,8 @@ export async function GET(
   const orderPage = /^\/pedido\/[0-9a-f-]{36}$/.test(back)
     ? back
     : `/pedido/${id}`
-  return NextResponse.redirect(
-    new URL(`${orderPage}?t=${encodeURIComponent(token ?? "")}`, req.nextUrl.origin),
-    303
-  )
+  const target = new URL(orderPage, req.nextUrl.origin)
+  // A token that does not open the order is not passed on.
+  if (token && hasOrderAccess(order, token)) target.searchParams.set("t", token)
+  return NextResponse.redirect(target, 303)
 }

@@ -2,6 +2,7 @@ import "server-only"
 
 import { runAfterPaymentJob } from "./after-payment"
 import { cleanupExpired } from "./cleanup"
+import { runExpiredOrdersJob } from "./expired-orders"
 import { runPaymentsJob } from "./payments"
 
 export type JobCounts = Record<string, number>
@@ -12,6 +13,7 @@ export type Job = { name: string; run: () => Promise<JobCounts> }
 export const JOBS: Job[] = [
   { name: "payments", run: runPaymentsJob },
   { name: "after-payment", run: runAfterPaymentJob },
+  { name: "expired-orders", run: runExpiredOrdersJob },
   { name: "cleanup", run: cleanupExpired },
 ]
 

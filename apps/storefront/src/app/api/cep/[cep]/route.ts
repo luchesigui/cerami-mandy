@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { clientIp } from "@lib/client-ip"
 import { rateLimitResponse } from "@lib/rate-limit"
 import { isValidCep, normalizeCep } from "@lib/shipping/cep"
+import { PROVIDER_TIMEOUT_MS } from "@lib/util/timeout"
 
 // A purchase asks a few times; only a busy address reaches the shared count.
 const LIMIT = { windowMs: 10 * 60 * 1000, max: 60, sharedAfter: 20 }
@@ -28,18 +29,22 @@ export async function GET(
   const limited = await rateLimitResponse([`cep:ip:${clientIp(req)}`, LIMIT])
   if (limited) return limited
 
-  const res = await fetch(`https://viacep.com.br/ws/${cep}/json/`, {
+  // Null for no answer in time, an error status or a body that is not JSON.
+  const data = await fetch(`https://viacep.com.br/ws/${cep}/json/`, {
     next: { revalidate: 60 * 60 * 24 },
-  }).catch(() => null)
+    signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
+  })
+    .then(async (res) =>
+      res.ok ? ((await res.json()) as ViaCepResponse | null) : null
+    )
+    .catch(() => null)
 
-  if (!res?.ok) {
+  if (!data) {
     return NextResponse.json(
       { error: "Não foi possível consultar o CEP." },
       { status: 502 }
     )
   }
-
-  const data = (await res.json()) as ViaCepResponse
 
   if (data.erro) {
     return NextResponse.json({ error: "CEP não encontrado." }, { status: 404 })

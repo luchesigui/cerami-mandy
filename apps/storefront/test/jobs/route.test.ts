@@ -80,6 +80,7 @@ describe("the daily job route", () => {
             failed: 0,
           },
           "after-payment": { done: 0, waiting: 0 },
+          "expired-orders": { closed: 0, failed: 0 },
           cleanup: { loginCodes: 0, rateLimits: 0 },
         },
       },
@@ -101,6 +102,7 @@ describe("the daily job route", () => {
         jobs: {
           payments: { error: true },
           "after-payment": { error: true },
+          "expired-orders": { error: true },
           cleanup: { error: true },
         },
       },

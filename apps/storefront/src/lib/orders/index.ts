@@ -287,6 +287,8 @@ export async function createOrder(input: CheckoutInput) {
     total,
     processedEvents: [],
     createdAt: now.toISOString(),
+    // Set with the reservation: every order waiting for payment has an end.
+    payment: { provider: "infinitepay", expiresAt: reservedUntil },
   })
   for (const item of items) {
     // ifRevisionId makes a concurrent checkout of the same piece fail the whole transaction.
@@ -352,13 +354,7 @@ export async function createOrder(input: CheckoutInput) {
     })
 
     await patchOrder(writeClient.transaction(), orderId, (patch) =>
-      patch.set({
-        payment: {
-          provider: "infinitepay",
-          checkoutUrl,
-          expiresAt: reservedUntil,
-        },
-      })
+      patch.set({ "payment.checkoutUrl": checkoutUrl })
     ).commit()
 
     // Ensure customer account is created or updated in Sanity
@@ -377,7 +373,7 @@ export async function createOrder(input: CheckoutInput) {
     )
   } catch (err) {
     console.error("[checkout] payment link failed:", (err as Error).message)
-    // The reservation expires by itself if this fails.
+    // If this fails too, the daily job closes the order once it has expired.
     await closeOrder(orderId, "cancelado").catch((closeError) =>
       console.error("[checkout] order not cancelled:", closeError.message)
     )
@@ -390,7 +386,7 @@ export async function createOrder(input: CheckoutInput) {
     throw err
   }
 
-  return { orderId, accessToken }
+  return { orderId, accessToken, expiresAt: reservedUntil }
 }
 
 // Ends the reservation once its window is over. A payment that still arrives later
@@ -415,6 +411,21 @@ export function canPay(order: Order) {
 export function hasOrderAccess(order: Order, token: string | null) {
   if (!token || !order.accessToken) return false
   return safeEqual(order.accessToken, token)
+}
+
+// An order opens with its token, or to the signed in customer who placed it.
+export function canAccessOrder(
+  order: Order,
+  token: string | null,
+  session: { email: string } | null
+) {
+  if (hasOrderAccess(order, token)) return true
+  const owner = order.customer?.email
+  return (
+    !!owner &&
+    !!session?.email &&
+    session.email.toLowerCase() === owner.toLowerCase()
+  )
 }
 
 // How the label is going is the shop's business.

@@ -6,6 +6,9 @@ import { rateLimitResponse } from "@lib/rate-limit"
 
 const WINDOW_MS = 10 * 60 * 1000
 
+// Room for a slow shipping quote and then a slow payment link.
+export const maxDuration = 60
+
 export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null)
 
@@ -20,10 +23,11 @@ export async function POST(req: NextRequest) {
     )
     if (limited) return limited
 
-    const { orderId, accessToken } = await createOrder(input)
+    const { orderId, accessToken, expiresAt } = await createOrder(input)
     return NextResponse.json({
       orderId: orderId.replace(/^order\./, ""),
       accessToken,
+      expiresAt,
     })
   } catch (err) {
     if (err instanceof OrderError) {

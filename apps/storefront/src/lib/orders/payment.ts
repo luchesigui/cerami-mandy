@@ -538,13 +538,14 @@ function sellsMissingPiece({ order }: State, { sell }: Decision) {
 }
 
 // Releases reservations still held by this order and sets its final status.
+// Returns false when the order was not waiting for payment any more.
 export async function closeOrder(
   orderId: string,
   status: "cancelado" | "expirado"
 ) {
-  await retryOnConflict(`[orders] closing ${orderId}`, async () => {
+  return retryOnConflict(`[orders] closing ${orderId}`, async () => {
     const order = await getOrder(orderId)
-    if (!order || order.status !== "aguardando_pagamento") return
+    if (!order || order.status !== "aguardando_pagamento") return false
 
     const ids = pieceIds(order)
     const pieces = await writeClient.fetch(PIECE_LOCKS_QUERY, {
@@ -569,5 +570,6 @@ export async function closeOrder(
       )
     }
     await tx.commit()
+    return true
   })
 }

@@ -1,6 +1,7 @@
 import "server-only"
 
 import { isProductionDeploy } from "@lib/util/deploy-env"
+import { PROVIDER_TIMEOUT_MS } from "@lib/util/timeout"
 import { dataset } from "@/sanity/dataset"
 
 const BASE_URL = "https://api.checkout.infinitepay.io"
@@ -29,17 +30,36 @@ const getHandle = () => {
   return handle
 }
 
+// Errors name the path and status only: a body can repeat the customer's data.
 async function post<T>(path: string, body: unknown): Promise<T> {
-  const res = await fetch(`${BASE_URL}${path}`, {
-    method: "POST",
-    headers: { Accept: "application/json", "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-    cache: "no-store",
-  })
-  const data = (await res.json().catch(() => null)) as T | null
+  let res: Response
+  let text: string
+  try {
+    res = await fetch(`${BASE_URL}${path}`, {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(body),
+      cache: "no-store",
+      signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
+    })
+    text = await res.text()
+  } catch (err) {
+    throw new PaymentProviderError(
+      `InfinitePay ${path} did not answer (${(err as Error).name})`
+    )
+  }
+  let data: T | null = null
+  try {
+    data = JSON.parse(text) as T
+  } catch {
+    // Not JSON: reported below.
+  }
   if (!res.ok || !data) {
     throw new PaymentProviderError(
-      `InfinitePay ${path} responded ${res.status}: ${JSON.stringify(data)}`
+      `InfinitePay ${path} responded ${res.status}`
     )
   }
   return data
@@ -116,9 +136,7 @@ export async function createCheckoutLink(input: {
 
   const url = findCheckoutUrl(data, [input.redirectUrl, input.webhookUrl ?? ""])
   if (!url) {
-    throw new PaymentProviderError(
-      `InfinitePay /links returned no URL: ${JSON.stringify(data)}`
-    )
+    throw new PaymentProviderError("InfinitePay /links returned no URL")
   }
   return url
 }

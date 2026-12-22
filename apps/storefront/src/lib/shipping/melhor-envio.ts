@@ -1,6 +1,7 @@
 import "server-only"
 
 import { afterResponse } from "@lib/util/after-response"
+import { PROVIDER_TIMEOUT_MS } from "@lib/util/timeout"
 
 import { alertTokenRefused } from "./token-alert"
 import type { ShippingOption } from "./types"
@@ -54,8 +55,6 @@ export const isDefiniteFailure = (err: unknown) =>
     err.status < 500 &&
     err.status !== 408 &&
     err.status !== 429)
-
-const TIMEOUT_MS = 8000
 
 const BASE_URLS = {
   sandbox: "https://sandbox.melhorenvio.com.br",
@@ -129,7 +128,7 @@ async function request<T>(path: string, body?: unknown): Promise<T | null> {
       },
       ...(body ? { body: JSON.stringify(body) } : {}),
       cache: "no-store",
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
     })
     text = await res.text()
   } catch (err) {

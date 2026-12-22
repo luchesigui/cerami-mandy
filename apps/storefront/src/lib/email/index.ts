@@ -1,6 +1,7 @@
 import "server-only"
 
 import type { Order } from "@lib/orders/store"
+import { PROVIDER_TIMEOUT_MS } from "@lib/util/timeout"
 import { formatShippingPrice } from "@/sanity/format"
 import { html, type SafeHtml } from "./html"
 
@@ -16,10 +17,12 @@ type SendEmailPayload = {
 const oneLine = (text: string) =>
   text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ")
 
-async function sendEmail(
-  { to, subject, html, idempotencyKey }: SendEmailPayload,
-  signal?: AbortSignal
-): Promise<boolean> {
+async function sendEmail({
+  to,
+  subject,
+  html,
+  idempotencyKey,
+}: SendEmailPayload): Promise<boolean> {
   const apiKey = process.env.RESEND_API_KEY
   if (!apiKey) {
     console.error("[email] RESEND_API_KEY not set; email skipped")
@@ -44,7 +47,7 @@ async function sendEmail(
         html: html.toString(),
       }),
       cache: "no-store",
-      signal,
+      signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
     })
 
     if (!res.ok) {
@@ -246,8 +249,6 @@ export async function sendSignupVerificationEmail(
 // One key per order and kind of email.
 const orderEmailKey = (kind: string, order: Order) => `${kind}/${order._id}`
 
-const ORDER_EMAIL_TIMEOUT_MS = 10_000
-
 export async function sendOrderConfirmationEmail(
   order: Order,
   baseUrl: string
@@ -353,15 +354,12 @@ export async function sendOrderConfirmationEmail(
     </html>
   `
 
-  return sendEmail(
-    {
-      to: email,
-      subject: `Pedido ${order.number} confirmado! · Cerami Mandy`,
-      html: body,
-      idempotencyKey: orderEmailKey("confirmation", order),
-    },
-    AbortSignal.timeout(ORDER_EMAIL_TIMEOUT_MS)
-  )
+  return sendEmail({
+    to: email,
+    subject: `Pedido ${order.number} confirmado! · Cerami Mandy`,
+    html: body,
+    idempotencyKey: orderEmailKey("confirmation", order),
+  })
 }
 
 export async function sendOrderShippedEmail(
@@ -489,15 +487,12 @@ export async function sendOrderShippedEmail(
   `
 
   const key = orderEmailKey("shipped", order)
-  return sendEmail(
-    {
-      to: email,
-      subject: `Sua cerâmica foi enviada! 📦 · Pedido ${order.number}`,
-      html: body,
-      idempotencyKey: resend ? `${key}/${resend}` : key,
-    },
-    AbortSignal.timeout(ORDER_EMAIL_TIMEOUT_MS)
-  )
+  return sendEmail({
+    to: email,
+    subject: `Sua cerâmica foi enviada! 📦 · Pedido ${order.number}`,
+    html: body,
+    idempotencyKey: resend ? `${key}/${resend}` : key,
+  })
 }
 
 export async function sendStoreSaleNotificationEmail(order: Order) {
@@ -561,17 +556,14 @@ export async function sendStoreSaleNotificationEmail(order: Order) {
     </html>
   `
 
-  return sendEmail(
-    {
-      to: storeEmail,
-      subject: `✨ Nova venda! Pedido ${order.number} (${formatShippingPrice(
-        order.total ?? 0
-      )})`,
-      html: body,
-      idempotencyKey: orderEmailKey("sale", order),
-    },
-    AbortSignal.timeout(ORDER_EMAIL_TIMEOUT_MS)
-  )
+  return sendEmail({
+    to: storeEmail,
+    subject: `✨ Nova venda! Pedido ${order.number} (${formatShippingPrice(
+      order.total ?? 0
+    )})`,
+    html: body,
+    idempotencyKey: orderEmailKey("sale", order),
+  })
 }
 
 // Alerts about a payment, closed by hand on its record in the Studio.
@@ -749,15 +741,12 @@ export async function sendOwnerAlertEmail(
     </html>
   `
 
-  return sendEmail(
-    {
-      to: storeEmail,
-      subject: `⚠️ ${subject}${number ? `: pedido ${number}` : ""}`,
-      html: body,
-      idempotencyKey,
-    },
-    AbortSignal.timeout(10_000)
-  )
+  return sendEmail({
+    to: storeEmail,
+    subject: `⚠️ ${subject}${number ? `: pedido ${number}` : ""}`,
+    html: body,
+    idempotencyKey,
+  })
 }
 
 // The reports the shop could not confirm yet, in one email.
@@ -806,13 +795,10 @@ export async function sendPaymentDigestEmail(
     </html>
   `
 
-  return sendEmail(
-    {
-      to: storeEmail,
-      subject: "Pagamentos a verificar",
-      html: body,
-      idempotencyKey,
-    },
-    AbortSignal.timeout(10_000)
-  )
+  return sendEmail({
+    to: storeEmail,
+    subject: "Pagamentos a verificar",
+    html: body,
+    idempotencyKey,
+  })
 }
