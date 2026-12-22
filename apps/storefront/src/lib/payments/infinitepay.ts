@@ -1,6 +1,7 @@
 import "server-only"
 
 import { isProductionDeploy } from "@lib/util/deploy-env"
+import { dataset } from "@/sanity/dataset"
 
 const BASE_URL = "https://api.checkout.infinitepay.io"
 
@@ -9,8 +10,16 @@ export class PaymentProviderError extends Error {}
 // InfinitePay has no sandbox for checkout links. With INFINITEPAY_MOCK=true (ignored on
 // the production deploy) links point to /api/dev/infinitepay-checkout, which "pays" instantly, and
 // payment_check accepts the mock transactions it creates.
-export const isMockMode = () =>
+const isMockRequested = () =>
   process.env.INFINITEPAY_MOCK === "true" && !isProductionDeploy()
+
+// A test payment marks pieces as sold, so it never runs on the production dataset.
+export const isMockRefused = () => isMockRequested() && dataset === "production"
+
+export const isMockMode = () => isMockRequested() && !isMockRefused()
+
+export const MOCK_REFUSED_HINT =
+  "test payments are refused on the production dataset: set NEXT_PUBLIC_SANITY_DATASET to another dataset (for example development), or set INFINITEPAY_MOCK=false"
 
 export const MOCK_PREFIX = "mock-"
 
@@ -76,6 +85,8 @@ export async function createCheckoutLink(input: {
   redirectUrl: string
   webhookUrl?: string
 }) {
+  if (isMockRefused()) throw new PaymentProviderError(MOCK_REFUSED_HINT)
+
   if (isMockMode()) {
     const amount = input.items.reduce((sum, item) => sum + item.priceCents, 0)
     const params = new URLSearchParams({
@@ -126,7 +137,12 @@ export async function checkPayment(input: {
   transactionNsu: string
   slug: string
 }): Promise<PaymentCheck> {
-  if (isMockMode() && input.transactionNsu.startsWith(MOCK_PREFIX)) {
+  // Mock transactions never reach InfinitePay, allowed or not.
+  if (input.transactionNsu.startsWith(MOCK_PREFIX)) {
+    if (!isMockMode()) {
+      if (isMockRefused()) console.error(`[payments] ${MOCK_REFUSED_HINT}`)
+      return { paid: false, amount: 0, paidAmount: 0, installments: 1, captureMethod: "" }
+    }
     // The mock checkout encodes the paid amount in the slug: mock-<cents>.
     const amount = Number(input.slug.slice(MOCK_PREFIX.length)) || 0
     return { paid: true, amount, paidAmount: amount, installments: 1, captureMethod: "pix" }

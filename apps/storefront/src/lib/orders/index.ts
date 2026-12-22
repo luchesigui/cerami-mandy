@@ -13,6 +13,8 @@ import {
 import {
   checkPayment,
   createCheckoutLink,
+  isMockRefused,
+  MOCK_REFUSED_HINT,
   PaymentProviderError,
 } from "@lib/payments/infinitepay"
 import { safeEqual } from "@lib/safe-equal"
@@ -161,6 +163,13 @@ async function existingDrafts(ids: string[]) {
 }
 
 export async function createOrder(input: CheckoutInput) {
+  if (isMockRefused()) {
+    console.error(`[checkout] ${MOCK_REFUSED_HINT}`)
+    throw new OrderError(
+      "O pagamento está indisponível no momento. Tente novamente mais tarde.",
+      503
+    )
+  }
   const mode = await serverClient.fetch<{ active?: boolean } | null>(
     FAIR_MODE_QUERY
   )

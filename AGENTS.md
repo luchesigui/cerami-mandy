@@ -26,7 +26,7 @@ npm is the package manager. Scripts live in each `package.json`.
 
 Pull requests and pushes to `main` run these checks, without the build, in `.github/workflows/ci.yml`.
 
-InfinitePay has no sandbox. With `INFINITEPAY_MOCK=true` the checkout link points to `/api/dev/infinitepay-checkout`, which pays instantly; the mock is ignored on the production deploy (`VERCEL_ENV=production`). Melhor Envio uses its sandbox while `MELHOR_ENVIO_ENV=sandbox`.
+InfinitePay has no sandbox. With `INFINITEPAY_MOCK=true` the checkout link points to `/api/dev/infinitepay-checkout`, which pays instantly. Test payments need a dataset other than `production` (`NEXT_PUBLIC_SANITY_DATASET`), otherwise checkout is refused. The mock is ignored on the production deploy (`VERCEL_ENV=production`). Melhor Envio uses its sandbox while `MELHOR_ENVIO_ENV=sandbox`.
 
 ## After changing a Sanity schema or GROQ query
 

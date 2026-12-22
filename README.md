@@ -15,6 +15,6 @@ npm run storefront:dev                                        # site em http://l
 npm run studio:dev                                            # Studio em http://localhost:3333
 ```
 
-Para testar compras sem dinheiro real, use `INFINITEPAY_MOCK=true` no `.env.local`.
+Para testar compras sem dinheiro real, use `INFINITEPAY_MOCK=true` no `.env.local`, com um dataset diferente de `production` (ex.: `NEXT_PUBLIC_SANITY_DATASET=development`).
 
 Detalhes de arquitetura e convenções estão em [AGENTS.md](./AGENTS.md).
