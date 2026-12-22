@@ -1,3 +1,21 @@
+// Report-only so that a missing origin shows up in the browser console instead of
+// breaking the shop or the checkout.
+function reportOnlyPolicy(isDev) {
+  return [
+    "default-src 'self'",
+    // Next.js renders inline scripts; `next dev` also needs eval.
+    `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' https://cdn.sanity.io",
+    "font-src 'self'",
+    // SanityLive listens to the project's API host; `next dev` reloads over websockets.
+    `connect-src 'self' https://*.api.sanity.io https://*.apicdn.sanity.io${isDev ? " ws: wss:" : ""}`,
+    "form-action 'self'",
+    "object-src 'none'",
+    "base-uri 'self'",
+  ].join("; ")
+}
+
 /**
  * @type {import('next').NextConfig}
  */
@@ -23,6 +41,25 @@ const nextConfig = {
         hostname: "cdn.sanity.io",
       },
     ],
+  },
+  async headers() {
+    const isDev = process.env.NODE_ENV === "development"
+    return [
+      {
+        source: "/:path*",
+        headers: [
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          { key: "X-Frame-Options", value: "DENY" },
+          // Enforced on its own: browsers ignore frame-ancestors in a report-only policy.
+          { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+          {
+            key: "Content-Security-Policy-Report-Only",
+            value: reportOnlyPolicy(isDev),
+          },
+        ],
+      },
+    ]
   },
   // URLs from the Medusa starter carried a country prefix (/br/sacola) and had a /cart page.
   async redirects() {
