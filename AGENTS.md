@@ -15,6 +15,7 @@ npm is the package manager. Scripts live in each `package.json`.
 - **Orders are private documents** with `_id` `order.<uuid>`. Ids containing a dot are hidden from the public Sanity API, which is what keeps customer data (CPF, address) private. Read and write orders only through `src/sanity/write-client.ts` (server-only token). The order number counter is the document `order.counter`.
 - **Checkout flow:** `createOrder` reserves the pieces for 30 min (transaction with `ifRevisionId`) and creates an InfinitePay link. Customers reach the link only through `/api/pedidos/[id]/pagar`, which refuses once the reservation is over, because InfinitePay links never expire.
 - **Payment confirmation** always goes through `payment_check` (`confirmPayment`), whether triggered by the return page or the webhook. The webhook is unsigned and authenticated by `?secret=` in its URL. A payment that arrives after the piece was sold to someone else becomes status `pago_conflito`, refunded by hand in the InfinitePay app.
+- **Shipping labels** are bought automatically after payment, only for paid orders without a label.
 - **Shipping email webhook:** `/api/webhooks/sanity-order` accepts only calls signed by Sanity (`SANITY_WEBHOOK_SECRET`) and reads only `_id` from them.
 - **Studio drafts:** checkout writes (reservation, sale) patch `drafts.<id>` too when it exists; otherwise publishing a draft would undo them.
 - **Money:** prices are numbers in reais everywhere; InfinitePay takes cents (`toCents`).

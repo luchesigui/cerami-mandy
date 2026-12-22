@@ -8,7 +8,7 @@ if (fs.existsSync(envPath) && typeof proc.loadEnvFile === "function") {
 }
 
 import { writeClient } from "../src/sanity/write-client"
-import { ORDER_BY_ID_QUERY } from "../src/sanity/queries"
+import { ORDER_BY_ID_QUERY, ORDER_BY_NUMBER_QUERY } from "../src/sanity/queries"
 import { generateShipmentForOrder, type Order } from "../src/lib/orders"
 
 async function main() {
@@ -22,28 +22,7 @@ async function main() {
   if (arg.startsWith("order.")) {
     order = await writeClient.fetch(ORDER_BY_ID_QUERY, { id: arg })
   } else if (arg.startsWith("CM-")) {
-    order = await writeClient.fetch<Order>(
-      `*[_type == "order" && number == $number][0]{
-        _id,
-        _rev,
-        number,
-        status,
-        trackingCode,
-        conflictNote,
-        accessToken,
-        customer,
-        address,
-        items[] { "productId": product._ref, title, price },
-        shipping,
-        subtotal,
-        shippingTotal,
-        total,
-        payment,
-        processedEvents,
-        createdAt
-      }`,
-      { number: arg }
-    )
+    order = await writeClient.fetch(ORDER_BY_NUMBER_QUERY, { number: arg })
   } else {
     order = await writeClient.fetch(ORDER_BY_ID_QUERY, { id: `order.${arg}` })
   }
@@ -53,10 +32,17 @@ async function main() {
     process.exit(1)
   }
 
-  console.log(`Processing shipment for order ${order.number} (${order._id})...`)
-  console.log(`Customer: ${order.customer?.name} - ${order.customer?.cpf}`)
-  console.log(`Address: ${order.address?.street}, ${order.address?.number} - ${order.address?.city}/${order.address?.state}`)
+  console.log(`Processing shipment for order ${order.number} (status: ${order.status})`)
   console.log(`Shipping service: ${order.shipping?.company} (${order.shipping?.name}) - ID ${order.shipping?.serviceId}`)
+
+  if (order.status !== "pago") {
+    console.error(`No label: the order status is "${order.status}", and only paid orders ("pago") get one.`)
+    process.exit(1)
+  }
+  if (order.shipping?.melhorEnvioOrderId) {
+    console.error("No label: this order already has one in Melhor Envio.")
+    process.exit(1)
+  }
 
   const result = await generateShipmentForOrder(order)
   if (!result) {

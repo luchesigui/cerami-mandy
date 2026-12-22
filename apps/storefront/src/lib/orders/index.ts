@@ -541,7 +541,16 @@ async function markOrderPaid(orderId: string, details: PaymentDetails) {
   return updatedOrder
 }
 
-export async function generateShipmentForOrder(order: Order) {
+export async function generateShipmentForOrder({ _id, number }: Order) {
+  // The caller's copy may be old; the stored order says whether a label is due.
+  const order = await getOrder(_id)
+  if (order?.status !== "pago" || order.shipping?.melhorEnvioOrderId) {
+    console.info(
+      `[orders] no shipment due for order ${number} (not paid or already has a label)`
+    )
+    return null
+  }
+
   const serviceId = order.shipping?.serviceId
   if (!serviceId || serviceId <= 0) {
     console.info(
