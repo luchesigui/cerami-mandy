@@ -93,7 +93,7 @@ their bag.
 - `apps/storefront/src/modules/home/components/cerami-catalogue/product-template.tsx` (pass title)
 - `apps/storefront/.env.template` (`FAIR_MODE_SECRET`, `NEXT_PUBLIC_WHATSAPP_NUMBER`)
 - `skills/fair-mode/SKILL.md` (Hermes skill for Bobby)
-- `apps/storefront/scripts/fair-mode.check.mjs` (runnable check of pure helpers)
+- `apps/storefront/test/fair-mode/helpers.test.ts` (tests of the pure helpers)
 
 ## Env vars
 

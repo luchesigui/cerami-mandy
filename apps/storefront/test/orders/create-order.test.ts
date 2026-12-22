@@ -62,6 +62,20 @@ describe("createOrder with pickup", () => {
     expect(console.error).not.toHaveBeenCalled()
   })
 
+  it("is refused during a fair, without reserving anything", async () => {
+    fake.docs.set({ _id: "fairMode", _type: "fairMode", active: true })
+
+    await expect(orders.createOrder(input)).rejects.toMatchObject({
+      status: 409,
+      message: expect.stringContaining("feirinha"),
+    })
+
+    expect(fake.docs.all("order")).toHaveLength(0)
+    expect(fake.docs.get("order.counter")).toBeUndefined()
+    expect(fake.docs.get("piece-1")).not.toHaveProperty("reservedBy")
+    expect(net.calls).toHaveLength(0)
+  })
+
   it("gives one order when two checkouts race for the same piece", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {})
 
