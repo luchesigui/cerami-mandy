@@ -1,7 +1,7 @@
 "use client"
 
 import { useSearchParams } from "next/navigation"
-import { useCallback, useEffect, useState } from "react"
+import { useEffect, useState } from "react"
 
 import type { PublicOrder } from "@lib/orders"
 import { isLocalPickupId } from "@lib/shipping/types"
@@ -9,7 +9,8 @@ import { useBag } from "@modules/bag/bag-context"
 import LocalizedClientLink from "@modules/common/components/localized-client-link"
 import { formatShippingPrice } from "@/sanity/format"
 
-const POLL_INTERVAL_MS = 5000
+import { initialPollState, pollOrder } from "../order-polling"
+import OrderPlaceholder from "./order-placeholder"
 
 const CAPTURE_METHODS: Record<string, string> = {
   pix: "Pix",
@@ -80,10 +81,6 @@ const Summary = ({ order }: { order: PublicOrder }) => {
 const OrderTemplate = ({ orderId, token }: Props) => {
   const { clear } = useBag()
   const searchParams = useSearchParams()
-  const [order, setOrder] = useState<PublicOrder | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const countdown = useCountdown(order?.expiresAt)
-
   // On the way back from InfinitePay the URL carries transaction_nsu and slug,
   // which the API uses to confirm the payment.
   const returnParams = ["transaction_nsu", "slug", "receipt_url"]
@@ -92,6 +89,7 @@ const OrderTemplate = ({ orderId, token }: Props) => {
       return value ? [`${key}=${encodeURIComponent(value)}`] : []
     })
     .join("&")
+  const returning = returnParams !== ""
   const endpoint = `/api/pedidos/${orderId}?t=${encodeURIComponent(token)}${
     returnParams ? `&${returnParams}` : ""
   }`
@@ -99,27 +97,14 @@ const OrderTemplate = ({ orderId, token }: Props) => {
     token
   )}&back=${encodeURIComponent(`/pedido/${orderId}`)}`
 
-  const load = useCallback(async () => {
-    const res = await fetch(endpoint, { cache: "no-store" })
-    if (!res.ok) {
-      setError("Pedido não encontrado. Confira o link.")
-      return
-    }
-    setOrder((await res.json()) as PublicOrder)
-  }, [endpoint])
+  const [poll, setPoll] = useState(() => initialPollState(returning))
+  const { order } = poll
+  const countdown = useCountdown(order?.expiresAt)
 
-  useEffect(() => {
-    load().catch(() => setError("Não foi possível carregar o pedido."))
-  }, [load])
-
-  // While pending, pick up a webhook confirmation or the end of the reservation.
-  useEffect(() => {
-    if (order?.status !== "aguardando_pagamento") return
-    const timer = setInterval(() => {
-      load().catch(() => undefined)
-    }, POLL_INTERVAL_MS)
-    return () => clearInterval(timer)
-  }, [order?.status, load])
+  useEffect(
+    () => pollOrder({ endpoint, returning, onState: setPoll }),
+    [endpoint, returning]
+  )
 
   const paid =
     order?.status === "pago" ||
@@ -131,19 +116,13 @@ const OrderTemplate = ({ orderId, token }: Props) => {
     if (paid) clear()
   }, [paid, clear])
 
-  if (error) {
-    return (
-      <div className="px-6 py-24 text-center text-[#13110C]">
-        <h1 className="text-2xl font-bold">{error}</h1>
-      </div>
-    )
-  }
-
   if (!order) {
     return (
-      <div className="px-6 py-24 text-center text-sm text-[#13110C]/60">
-        Carregando pedido...
-      </div>
+      <OrderPlaceholder
+        notFound={poll.notFound}
+        failing={poll.failing}
+        returning={returning}
+      />
     )
   }
 
