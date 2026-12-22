@@ -4,6 +4,7 @@ import { Suspense, useEffect, useState } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 
 import { isValidEmail } from "@lib/br-documents"
+import { safeRedirect } from "@lib/util/safe-redirect"
 import { notifyAuthChange } from "@modules/auth/auth-context"
 import LocalizedClientLink from "@modules/common/components/localized-client-link"
 
@@ -48,7 +49,7 @@ function EyeOffIcon({ className = "h-4 w-4" }: { className?: string }) {
 function LoginForm() {
   const router = useRouter()
   const searchParams = useSearchParams()
-  const redirect = searchParams.get("redirect") || "/conta"
+  const redirect = safeRedirect(searchParams.get("redirect"))
 
   const [mode, setMode] = useState<"entrar" | "cadastrar">("entrar")
   const [step, setStep] = useState<"email" | "code" | "password">("email")
