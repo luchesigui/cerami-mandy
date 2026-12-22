@@ -243,12 +243,17 @@ export async function sendSignupVerificationEmail(
   })
 }
 
+// One key per order and kind of email.
+const orderEmailKey = (kind: string, order: Order) => `${kind}/${order._id}`
+
+const ORDER_EMAIL_TIMEOUT_MS = 10_000
+
 export async function sendOrderConfirmationEmail(
   order: Order,
   baseUrl: string
 ) {
   const email = order.customer?.email
-  if (!email) return
+  if (!email) return false
 
   const publicId = order._id.replace(/^order\./, "")
   const orderUrl = `${baseUrl}/pedido/${encodeURIComponent(
@@ -348,14 +353,23 @@ export async function sendOrderConfirmationEmail(
     </html>
   `
 
-  await sendEmail({
-    to: email,
-    subject: `Pedido ${order.number} confirmado! · Cerami Mandy`,
-    html: body,
-  })
+  return sendEmail(
+    {
+      to: email,
+      subject: `Pedido ${order.number} confirmado! · Cerami Mandy`,
+      html: body,
+      idempotencyKey: orderEmailKey("confirmation", order),
+    },
+    AbortSignal.timeout(ORDER_EMAIL_TIMEOUT_MS)
+  )
 }
 
-export async function sendOrderShippedEmail(order: Order, baseUrl: string) {
+export async function sendOrderShippedEmail(
+  order: Order,
+  baseUrl: string,
+  // For a deliberate second email: a new key, or Resend sends nothing.
+  resend?: string
+) {
   const email = order.customer?.email
   if (!email) return false
 
@@ -474,11 +488,16 @@ export async function sendOrderShippedEmail(order: Order, baseUrl: string) {
     </html>
   `
 
-  return sendEmail({
-    to: email,
-    subject: `Sua cerâmica foi enviada! 📦 · Pedido ${order.number}`,
-    html: body,
-  })
+  const key = orderEmailKey("shipped", order)
+  return sendEmail(
+    {
+      to: email,
+      subject: `Sua cerâmica foi enviada! 📦 · Pedido ${order.number}`,
+      html: body,
+      idempotencyKey: resend ? `${key}/${resend}` : key,
+    },
+    AbortSignal.timeout(ORDER_EMAIL_TIMEOUT_MS)
+  )
 }
 
 export async function sendStoreSaleNotificationEmail(order: Order) {
@@ -549,12 +568,14 @@ export async function sendStoreSaleNotificationEmail(order: Order) {
         order.total ?? 0
       )})`,
       html: body,
+      idempotencyKey: orderEmailKey("sale", order),
     },
-    AbortSignal.timeout(10_000)
+    AbortSignal.timeout(ORDER_EMAIL_TIMEOUT_MS)
   )
 }
 
-const OWNER_ALERTS = {
+// Alerts about a payment, closed by hand on its record in the Studio.
+const PAYMENT_ALERTS = {
   conflict: {
     subject: "Pagamento com conflito",
     what: "O pagamento entrou, mas a peça já tinha sido vendida ou reservada para outra pessoa.",
@@ -592,7 +613,48 @@ const OWNER_ALERTS = {
   },
 }
 
+const SHOP_ALERTS = {
+  label_failed: {
+    subject: "Etiqueta não gerada",
+    what: "O pedido está pago, mas a loja não conseguiu gerar a etiqueta.",
+    todo: "Confira no Melhor Envio se a etiqueta já foi comprada. Se não foi, compre manualmente ou rode npm run shipment -- <número do pedido>.",
+  },
+  label_unpaid: {
+    subject: "Etiqueta não paga",
+    what: "O Melhor Envio não aceitou o pagamento da etiqueta. O mais comum é falta de saldo.",
+    todo: "Confira o saldo no Melhor Envio e rode npm run shipment -- <número do pedido>, ou pague o item que está no carrinho.",
+  },
+  token_refused: {
+    subject: "Melhor Envio recusou o acesso",
+    what: "O token do Melhor Envio foi recusado. Enquanto isso, o site oferece só retirada no local e nenhuma etiqueta é comprada.",
+    todo: "Gere um novo token no Melhor Envio, com todas as permissões, e atualize MELHOR_ENVIO_TOKEN no Vercel.",
+  },
+  email_failed: {
+    subject: "E-mail do pedido não enviado",
+    what: "Há 7 dias a loja não consegue enviar um e-mail deste pedido e desistiu de tentar.",
+    todo: "Confira a conta do Resend.",
+  },
+}
+
+const OWNER_ALERTS = { ...PAYMENT_ALERTS, ...SHOP_ALERTS }
+
 export type OwnerAlertReason = keyof typeof OWNER_ALERTS
+
+// A second label would be paid for again.
+const PAID_LABEL_TODO =
+  "A etiqueta já está paga: abra o pedido no Melhor Envio e imprima por lá. Não compre outra."
+
+function missingEmailTodo(order: Order) {
+  const customer =
+    !!order.customer?.email && !order.confirmationEmailSentAt
+  if (!customer) {
+    return "Não saiu o aviso de venda para a loja; o cliente não foi afetado. Confira o pedido no Studio e a conta do Resend."
+  }
+  const store = order.storeNotifiedAt
+    ? ""
+    : " O aviso de venda para a loja também não saiu."
+  return `Não saiu a confirmação para o cliente. Fale com o cliente para confirmar o pedido e confira a conta do Resend.${store}`
+}
 
 // Everything that needs the owner's attention. Repeating an alert has to produce
 // the same content, or Resend refuses the idempotency key.
@@ -602,6 +664,7 @@ export async function sendOwnerAlertEmail(
     order: Order | null
     orderNumber?: string | null
     transactionNsu?: string | null
+    detail?: string | null
   },
   idempotencyKey?: string
 ) {
@@ -611,9 +674,22 @@ export async function sendOwnerAlertEmail(
     return false
   }
 
-  const { subject, what, todo } = OWNER_ALERTS[alert.reason]
+  const { subject, what, ...alertText } = OWNER_ALERTS[alert.reason]
   const { order } = alert
+  const paidLabel =
+    alert.reason === "label_failed" && !!order?.shipping?.labelPaidAt
+  const todo = paidLabel
+    ? PAID_LABEL_TODO
+    : alert.reason === "email_failed" && order
+      ? missingEmailTodo(order)
+      : alertText.todo
   const number = order?.number ?? alert.orderNumber
+  const aboutPayment = alert.reason in PAYMENT_ALERTS
+  // Some carriers take one volume in each cart request.
+  const manyPieces =
+    alert.reason === "label_failed" &&
+    !paidLabel &&
+    (order?.items?.length ?? 0) > 1
 
   const body = html`
     <!DOCTYPE html>
@@ -623,10 +699,21 @@ export async function sendOwnerAlertEmail(
       <h2 style="color: #C53030;">⚠️ AÇÃO NECESSÁRIA: ${subject}</h2>
       <p>${what}</p>
       <div style="background: #fff; border-left: 4px solid #C53030; padding: 15px; margin: 15px 0;">
-        <p><strong>Pedido:</strong> ${number || "não identificado"}</p>
-        <p><strong>Id da transação:</strong> ${
-          alert.transactionNsu || "não informado"
-        }</p>
+        ${
+          (aboutPayment || number) &&
+          html`<p><strong>Pedido:</strong> ${number || "não identificado"}</p>`
+        }
+        ${
+          aboutPayment &&
+          html`<p><strong>Id da transação:</strong> ${
+            alert.transactionNsu || "não informado"
+          }</p>`
+        }
+        ${alert.detail && html`<p><strong>Motivo:</strong> ${alert.detail}</p>`}
+        ${
+          manyPieces &&
+          html`<p>Este pedido tem mais de uma peça, e algumas transportadoras aceitam só um volume por etiqueta.</p>`
+        }
         ${
           order &&
           html`<p><strong>Total do pedido:</strong> ${formatShippingPrice(
@@ -644,7 +731,10 @@ export async function sendOwnerAlertEmail(
         }
       </div>
       <p><strong>O que fazer:</strong> ${todo}</p>
-      <p>Depois de resolver, mude o status do registro de pagamento para "Resolvido" no Sanity Studio.</p>
+      ${
+        aboutPayment &&
+        html`<p>Depois de resolver, mude o status do registro de pagamento para "Resolvido" no Sanity Studio.</p>`
+      }
       ${
         order &&
         html`<p style="margin-top: 20px;">

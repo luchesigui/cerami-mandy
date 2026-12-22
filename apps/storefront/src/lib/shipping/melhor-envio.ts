@@ -1,5 +1,8 @@
 import "server-only"
 
+import { afterResponse } from "@lib/util/after-response"
+
+import { alertTokenRefused } from "./token-alert"
 import type { ShippingOption } from "./types"
 
 export type ShippingPackage = {
@@ -22,7 +25,37 @@ type MelhorEnvioQuote = {
   company?: { name?: string; picture?: string }
 }
 
-export class ShippingQuoteError extends Error {}
+export class ShippingQuoteError extends Error {
+  name = "ShippingQuoteError"
+  // Set for a checkout refused because the label was paid before.
+  alreadyPaid = false
+
+  // `status` is set when Melhor Envio answered.
+  constructor(message: string, public status?: number) {
+    super(message)
+  }
+}
+
+export class ShippingAuthError extends ShippingQuoteError {
+  name = "ShippingAuthError"
+}
+
+// Something the shop has to fill in: asking again gives the same result.
+export class ShippingDataError extends ShippingQuoteError {
+  name = "ShippingDataError"
+}
+
+// True when trying again cannot help. Anything else may or may not have happened.
+export const isDefiniteFailure = (err: unknown) =>
+  err instanceof ShippingDataError ||
+  (err instanceof ShippingQuoteError &&
+    !!err.status &&
+    err.status >= 400 &&
+    err.status < 500 &&
+    err.status !== 408 &&
+    err.status !== 429)
+
+const TIMEOUT_MS = 8000
 
 const BASE_URLS = {
   sandbox: "https://sandbox.melhorenvio.com.br",
@@ -35,7 +68,7 @@ const getConfig = () => {
   const userAgent = process.env.MELHOR_ENVIO_USER_AGENT
 
   if (!token || !originCep || !userAgent) {
-    throw new ShippingQuoteError(
+    throw new ShippingDataError(
       "MELHOR_ENVIO_TOKEN, MELHOR_ENVIO_USER_AGENT and SHIPPING_ORIGIN_CEP must be set"
     )
   }
@@ -50,6 +83,82 @@ const getConfig = () => {
   return { token, originCep, userAgent, baseUrl: BASE_URLS[env] }
 }
 
+const requestStrings = (value: unknown): string[] => {
+  if (typeof value === "string") return value.length >= 4 ? [value] : []
+  if (!value || typeof value !== "object") return []
+  return Object.values(value).flatMap(requestStrings)
+}
+
+// The provider's own short reason. It may repeat what was sent, so everything
+// that was sent, addresses and long numbers are taken out.
+function shortReason(text: string, sent: unknown) {
+  let data: { message?: unknown; error?: unknown }
+  try {
+    data = JSON.parse(text) ?? {}
+  } catch {
+    return ""
+  }
+  const reason = [data.message, data.error].find(
+    (value): value is string => typeof value === "string"
+  )
+  if (!reason) return ""
+  return requestStrings(sent)
+    .reduce((out, value) => out.split(value).join("..."), reason)
+    .replace(/\S+@\S+/g, "...")
+    .replace(/\d[\d .()/-]{3,}\d/g, "...")
+    .replace(/\s+/g, " ")
+    .slice(0, 160)
+}
+
+const ALREADY_PAID = /already[^"]{0,40}paid|j(\u00e1|\\u00e1|a) [^"]{0,30}pag[ao]/i
+
+// Every call to Melhor Envio. Returns the parsed body, or null if it is not JSON.
+async function request<T>(path: string, body?: unknown): Promise<T | null> {
+  const { token, userAgent, baseUrl } = getConfig()
+  const route = `${body ? "POST" : "GET"} ${path.split("/")[0]}`
+  let res: Response
+  let text: string
+  try {
+    res = await fetch(`${baseUrl}/api/v2/me${path ? `/${path}` : ""}`, {
+      method: body ? "POST" : "GET",
+      headers: {
+        Accept: "application/json",
+        Authorization: `Bearer ${token}`,
+        "User-Agent": userAgent,
+        ...(body ? { "Content-Type": "application/json" } : {}),
+      },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+      cache: "no-store",
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    })
+    text = await res.text()
+  } catch (err) {
+    throw new ShippingQuoteError(
+      `Melhor Envio did not answer (${route}, ${(err as Error).name})`
+    )
+  }
+
+  if (!res.ok) {
+    const reason = shortReason(text, body)
+    const message = `Melhor Envio responded ${res.status} (${route})${
+      reason ? `: ${reason}` : ""
+    }`
+    if (res.status === 401 || res.status === 403) {
+      await afterResponse(() => alertTokenRefused(res.status))
+      throw new ShippingAuthError(message, res.status)
+    }
+    const error = new ShippingQuoteError(message, res.status)
+    error.alreadyPaid = res.status === 422 && ALREADY_PAID.test(text)
+    throw error
+  }
+
+  try {
+    return JSON.parse(text) as T
+  } catch {
+    return null
+  }
+}
+
 export async function quoteShipping({
   toCep,
   packages,
@@ -57,40 +166,25 @@ export async function quoteShipping({
   toCep: string
   packages: ShippingPackage[]
 }): Promise<ShippingOption[]> {
-  const { token, originCep, userAgent, baseUrl } = getConfig()
+  const { originCep } = getConfig()
 
-  const res = await fetch(`${baseUrl}/api/v2/me/shipment/calculate`, {
-    method: "POST",
-    headers: {
-      Accept: "application/json",
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`,
-      "User-Agent": userAgent,
-    },
-    body: JSON.stringify({
-      from: { postal_code: originCep },
-      to: { postal_code: toCep },
-      products: packages.map((pkg) => ({
-        id: pkg.id,
-        width: pkg.widthCm,
-        height: pkg.heightCm,
-        length: pkg.lengthCm,
-        weight: pkg.weightGrams / 1000,
-        insurance_value: pkg.price,
-        quantity: 1,
-      })),
-      options: { receipt: false, own_hand: false },
-    }),
-    cache: "no-store",
+  const quotes = await request<MelhorEnvioQuote[]>("shipment/calculate", {
+    from: { postal_code: originCep },
+    to: { postal_code: toCep },
+    products: packages.map((pkg) => ({
+      id: pkg.id,
+      width: pkg.widthCm,
+      height: pkg.heightCm,
+      length: pkg.lengthCm,
+      weight: pkg.weightGrams / 1000,
+      insurance_value: pkg.price,
+      quantity: 1,
+    })),
+    options: { receipt: false, own_hand: false },
   })
-
-  if (!res.ok) {
-    throw new ShippingQuoteError(
-      `Melhor Envio responded ${res.status}: ${await res.text()}`
-    )
+  if (!Array.isArray(quotes)) {
+    throw new ShippingQuoteError("Melhor Envio sent no quotes")
   }
-
-  const quotes = (await res.json()) as MelhorEnvioQuote[]
 
   return quotes
     .filter((quote) => !quote.error && (quote.custom_price ?? quote.price))
@@ -124,105 +218,124 @@ export type MelhorEnvioSender = {
 
 let cachedSender: MelhorEnvioSender | null = null
 
+// The sender comes from these variables when all of them are set.
+const SENDER_VARIABLES = [
+  "SHIPPING_SENDER_NAME",
+  "SHIPPING_SENDER_DOCUMENT",
+  "SHIPPING_SENDER_PHONE",
+  "SHIPPING_SENDER_ADDRESS",
+  "SHIPPING_SENDER_NUMBER",
+  "SHIPPING_SENDER_CITY",
+  "SHIPPING_SENDER_STATE",
+]
+
+const digits = (value?: string) => value?.replace(/\D/g, "") ?? ""
+
+const senderEmail = (fallback?: string) =>
+  process.env.SHIPPING_SENDER_EMAIL ||
+  process.env.STORE_NOTIFICATION_EMAIL ||
+  fallback ||
+  ""
+
 export async function getSenderInfo(): Promise<MelhorEnvioSender> {
   if (cachedSender) return cachedSender
 
-  const { token, userAgent, baseUrl, originCep } = getConfig()
+  const { originCep } = getConfig()
+  const unset = SENDER_VARIABLES.filter((key) => !process.env[key]?.trim())
+  const env = (key: string) => process.env[`SHIPPING_SENDER_${key}`] ?? ""
 
-  // Allow explicit override via environment variables
-  if (
-    process.env.SHIPPING_SENDER_NAME &&
-    process.env.SHIPPING_SENDER_DOCUMENT &&
-    process.env.SHIPPING_SENDER_PHONE &&
-    process.env.SHIPPING_SENDER_ADDRESS &&
-    process.env.SHIPPING_SENDER_NUMBER &&
-    process.env.SHIPPING_SENDER_CITY &&
-    process.env.SHIPPING_SENDER_STATE
-  ) {
-    cachedSender = {
-      name: process.env.SHIPPING_SENDER_NAME,
-      phone: process.env.SHIPPING_SENDER_PHONE.replace(/\D/g, ""),
-      email: process.env.SHIPPING_SENDER_EMAIL || process.env.STORE_NOTIFICATION_EMAIL || "contato@ceramimandy.com.br",
-      document: process.env.SHIPPING_SENDER_DOCUMENT.replace(/\D/g, ""),
-      company_document: process.env.SHIPPING_SENDER_CNPJ?.replace(/\D/g, "") || null,
-      state_register: process.env.SHIPPING_SENDER_IE || "ISENTO",
-      address: process.env.SHIPPING_SENDER_ADDRESS,
-      complement: process.env.SHIPPING_SENDER_COMPLEMENT || "",
-      number: process.env.SHIPPING_SENDER_NUMBER,
-      district: process.env.SHIPPING_SENDER_NEIGHBORHOOD || "",
-      city: process.env.SHIPPING_SENDER_CITY,
-      state_abbr: process.env.SHIPPING_SENDER_STATE,
+  if (!unset.length) {
+    const sender = {
+      name: env("NAME"),
+      phone: digits(env("PHONE")),
+      email: senderEmail(),
+      document: digits(env("DOCUMENT")),
+      company_document: digits(env("CNPJ")) || null,
+      state_register: env("IE") || "ISENTO",
+      address: env("ADDRESS"),
+      complement: env("COMPLEMENT"),
+      number: env("NUMBER"),
+      district: env("NEIGHBORHOOD"),
+      city: env("CITY"),
+      state_abbr: env("STATE"),
       country_id: "BR",
       postal_code: originCep,
     }
+    const missing = [
+      !sender.phone && "SHIPPING_SENDER_PHONE",
+      !sender.document && "SHIPPING_SENDER_DOCUMENT",
+      !sender.email && "SHIPPING_SENDER_EMAIL",
+    ].filter(Boolean)
+    if (missing.length) {
+      throw new ShippingDataError(`Sender data missing: ${missing.join(", ")}`)
+    }
+    cachedSender = sender
     return cachedSender
   }
 
-  // Fetch account profile & default address from Melhor Envio
-  const [meRes, addrRes] = await Promise.all([
-    fetch(`${baseUrl}/api/v2/me`, {
-      headers: { Authorization: `Bearer ${token}`, Accept: "application/json", "User-Agent": userAgent },
-      cache: "no-store",
-    }),
-    fetch(`${baseUrl}/api/v2/me/addresses`, {
-      headers: { Authorization: `Bearer ${token}`, Accept: "application/json", "User-Agent": userAgent },
-      cache: "no-store",
-    }),
+  // Account profile and default address from Melhor Envio
+  const [me, addresses] = await Promise.all([
+    request<{
+      firstname?: string
+      lastname?: string
+      name?: string
+      email?: string
+      document?: string
+      phone?: { area_code?: string; phone?: string }
+    }>(""),
+    request<{
+      data?: Array<{
+        address?: string
+        number?: string
+        complement?: string
+        district?: string
+        postal_code?: string
+        city?: { city?: string; state?: { state_abbr?: string } }
+      }>
+    }>("addresses"),
   ])
+  if (!me || !addresses) {
+    throw new ShippingQuoteError("Melhor Envio sent no sender profile")
+  }
+  const addr = Array.isArray(addresses.data) ? addresses.data[0] : undefined
 
-  if (!meRes.ok || !addrRes.ok) {
-    throw new ShippingQuoteError(
-      `Failed to load sender info from Melhor Envio: profile ${meRes.status}, address ${addrRes.status}`
+  const sender = {
+    name:
+      `${me.firstname || ""} ${me.lastname || ""}`.trim() || me.name || "",
+    phone: me.phone?.phone
+      ? digits(`${me.phone.area_code || ""}${me.phone.phone}`)
+      : "",
+    email: senderEmail(me.email),
+    document: digits(me.document),
+    company_document: null,
+    state_register: "ISENTO",
+    address: addr?.address || "",
+    complement: addr?.complement || "",
+    number: addr?.number || "",
+    district: addr?.district || "",
+    city: addr?.city?.city || "",
+    state_abbr: addr?.city?.state?.state_abbr || "",
+    country_id: "BR",
+    postal_code: digits(addr?.postal_code) || originCep,
+  }
+  const missing = [
+    !sender.name && "name",
+    !sender.phone && "phone",
+    !sender.email && "email",
+    !sender.document && "document",
+    !sender.address && "address",
+    !sender.number && "address number",
+    !sender.city && "city",
+    !sender.state_abbr && "state",
+  ].filter(Boolean)
+  if (missing.length) {
+    throw new ShippingDataError(
+      `Sender data missing in the Melhor Envio profile: ${missing.join(", ")}. ` +
+        `Fill it there, or set every SHIPPING_SENDER_ variable (not set: ${unset.join(", ")})`
     )
   }
 
-  const me = (await meRes.json()) as {
-    firstname?: string
-    lastname?: string
-    name?: string
-    email?: string
-    document?: string
-    phone?: { area_code?: string; phone?: string }
-  }
-  const addrData = (await addrRes.json()) as {
-    data?: Array<{
-      address: string
-      number: string
-      complement?: string
-      district?: string
-      postal_code?: string
-      city?: { city?: string; state?: { state_abbr?: string } }
-    }>
-  }
-  const addr = Array.isArray(addrData?.data) ? addrData.data[0] : null
-
-  if (!addr) {
-    throw new ShippingQuoteError("No registered sender address found in Melhor Envio account")
-  }
-
-  const fullName = `${me.firstname || ""} ${me.lastname || ""}`.trim() || me.name || "Cerami Mandy"
-  const phone = me.phone
-    ? `${me.phone.area_code || ""}${me.phone.phone || ""}`.replace(/\D/g, "")
-    : "19999999999"
-  const doc = me.document ? me.document.replace(/\D/g, "") : ""
-
-  cachedSender = {
-    name: fullName,
-    phone,
-    email: me.email || "contato@ceramimandy.com.br",
-    document: doc,
-    company_document: null,
-    state_register: "ISENTO",
-    address: addr.address,
-    complement: addr.complement || "",
-    number: addr.number,
-    district: addr.district || "",
-    city: addr.city?.city || "",
-    state_abbr: addr.city?.state?.state_abbr || "SP",
-    country_id: "BR",
-    postal_code: (addr.postal_code || originCep).replace(/\D/g, ""),
-  }
-
+  cachedSender = sender
   return cachedSender
 }
 
@@ -249,7 +362,6 @@ export type CreateShipmentInput = {
 }
 
 export async function createShipmentCart(input: CreateShipmentInput) {
-  const { token, userAgent, baseUrl } = getConfig()
   const from = await getSenderInfo()
 
   const cleanDoc = input.recipient.document.replace(/\D/g, "")
@@ -296,25 +408,106 @@ export async function createShipmentCart(input: CreateShipmentInput) {
     },
   }
 
-  const res = await fetch(`${baseUrl}/api/v2/me/cart`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
-      Accept: "application/json",
-      "User-Agent": userAgent,
-    },
-    body: JSON.stringify(payload),
-    cache: "no-store",
-  })
-
-  if (!res.ok) {
-    const errText = await res.text()
-    throw new ShippingQuoteError(`Melhor Envio cart creation failed (${res.status}): ${errText}`)
+  const data = await request<{ id?: unknown }>("cart", payload)
+  const id = data?.id
+  if (typeof id !== "string" || !id) {
+    throw new ShippingQuoteError("Melhor Envio sent no cart id")
   }
+  return { id }
+}
 
-  const data = (await res.json()) as { id: string; protocol: string; price: number }
-  return data
+export type ShipmentState = {
+  paid: boolean
+  canceled: boolean
+  generated: boolean
+}
+
+type ShipmentData = {
+  id?: string
+  paid_at?: string | null
+  generated_at?: string | null
+  canceled_at?: string | null
+  tracking?: string | null
+  self_tracking?: string | null
+}
+
+// Null when Melhor Envio does not know the id (it answers 400 or 404).
+async function find(path: string) {
+  try {
+    return await request<ShipmentData>(path)
+  } catch (err) {
+    const status = err instanceof ShippingQuoteError ? err.status : undefined
+    if (status === 400 || status === 404) return null
+    throw err
+  }
+}
+
+// What happened to a cart item, or null if nothing says so.
+export async function readShipment(id: string): Promise<ShipmentState | null> {
+  const order = await find(`orders/${encodeURIComponent(id)}`)
+  if (order && "paid_at" in order) {
+    return {
+      paid: !!order.paid_at,
+      canceled: !!order.canceled_at,
+      generated: !!order.generated_at,
+    }
+  }
+  // Still in the cart: not bought.
+  const item = await find(`cart/${encodeURIComponent(id)}`)
+  if (item?.id !== id) return null
+  return {
+    paid: !!item.paid_at,
+    canceled: !!item.canceled_at,
+    generated: !!item.generated_at,
+  }
+}
+
+export type PaymentAnswer = { paid: true } | { paid: false; reason: string }
+
+// Pays with the account balance. Throws when it is not known whether it was paid.
+export async function payShipment(id: string): Promise<PaymentAnswer> {
+  let data: { purchase?: { status?: unknown } } | null
+  try {
+    data = await request("shipment/checkout", { orders: [id] })
+  } catch (err) {
+    if (!(err instanceof ShippingQuoteError)) throw err
+    if (err.alreadyPaid) return { paid: true }
+    if (err instanceof ShippingAuthError || !isDefiniteFailure(err)) throw err
+    return { paid: false, reason: err.message }
+  }
+  const status = data?.purchase?.status
+  if (status === "paid") return { paid: true }
+  if (typeof status !== "string") {
+    throw new ShippingQuoteError("Melhor Envio did not say if it was paid")
+  }
+  return { paid: false, reason: `Purchase status: ${status.slice(0, 40)}` }
+}
+
+export async function generateLabel(id: string) {
+  const data = await request<Record<string, { status?: unknown } | undefined>>(
+    "shipment/generate",
+    { orders: [id] }
+  )
+  if (data?.[id]?.status !== false) return
+  if ((await readShipment(id))?.generated) return
+  throw new ShippingDataError("Melhor Envio did not generate the label")
+}
+
+export async function printLabel(id: string) {
+  const data = await request<{ url?: unknown }>("shipment/print", {
+    mode: "private",
+    orders: [id],
+  })
+  if (typeof data?.url !== "string" || !data.url) {
+    throw new ShippingQuoteError("Melhor Envio sent no label link")
+  }
+  return data.url
+}
+
+// The code often appears only later, so none is not an error.
+export async function getTracking(id: string) {
+  const order = await find(`orders/${encodeURIComponent(id)}`)
+  return order?.self_tracking || order?.tracking || undefined
 }
 
 export type ShipmentResult = {
@@ -323,92 +516,3 @@ export type ShipmentResult = {
   labelUrl?: string
   trackingCode?: string
 }
-
-export async function checkoutAndGenerateShipment(cartId: string): Promise<ShipmentResult> {
-  const { token, userAgent, baseUrl } = getConfig()
-
-  // 1. Try checkout using account balance
-  const checkoutRes = await fetch(`${baseUrl}/api/v2/me/shipment/checkout`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
-      Accept: "application/json",
-      "User-Agent": userAgent,
-    },
-    body: JSON.stringify({ orders: [cartId] }),
-    cache: "no-store",
-  })
-
-  if (!checkoutRes.ok) {
-    const errText = await checkoutRes.text()
-    console.warn(
-      `[shipping] Checkout for cart ${cartId} failed (${checkoutRes.status}): ${errText}. Item remains in Melhor Envio cart for manual payment.`
-    )
-    return { cartId, status: "pending" }
-  }
-
-  const checkoutData = (await checkoutRes.json().catch(() => null)) as { purchase?: { status?: string } } | null
-  if (checkoutData?.purchase?.status !== "paid") {
-    console.info(
-      `[shipping] Cart ${cartId} checked out with status ${checkoutData?.purchase?.status}, waiting payment in dashboard.`
-    )
-    return { cartId, status: "pending" }
-  }
-
-  // 2. Generate label
-  await fetch(`${baseUrl}/api/v2/me/shipment/generate`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
-      Accept: "application/json",
-      "User-Agent": userAgent,
-    },
-    body: JSON.stringify({ orders: [cartId] }),
-    cache: "no-store",
-  }).catch((err) => console.error("[shipping] generate error:", err))
-
-  // 3. Get print URL
-  let labelUrl: string | undefined
-  const printRes = await fetch(`${baseUrl}/api/v2/me/shipment/print`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
-      Accept: "application/json",
-      "User-Agent": userAgent,
-    },
-    body: JSON.stringify({ mode: "private", orders: [cartId] }),
-    cache: "no-store",
-  }).catch(() => null)
-
-  if (printRes?.ok) {
-    const printData = (await printRes.json().catch(() => null)) as { url?: string } | null
-    if (printData?.url) labelUrl = printData.url
-  }
-
-  // 4. Try to fetch tracking code
-  let trackingCode: string | undefined
-  const orderRes = await fetch(`${baseUrl}/api/v2/me/orders/${cartId}`, {
-    headers: {
-      Authorization: `Bearer ${token}`,
-      Accept: "application/json",
-      "User-Agent": userAgent,
-    },
-    cache: "no-store",
-  }).catch(() => null)
-
-  if (orderRes?.ok) {
-    const orderData = (await orderRes.json().catch(() => null)) as { tracking?: string; self_tracking?: string } | null
-    trackingCode = orderData?.self_tracking || orderData?.tracking || undefined
-  }
-
-  return {
-    cartId,
-    status: "paid",
-    labelUrl,
-    trackingCode,
-  }
-}
-

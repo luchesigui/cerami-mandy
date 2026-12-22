@@ -12,6 +12,9 @@ import {
 
 const UUID = /^[0-9a-f-]{36}$/
 
+// The work after a payment runs on once the answer is sent.
+export const maxDuration = 60
+
 export async function GET(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }

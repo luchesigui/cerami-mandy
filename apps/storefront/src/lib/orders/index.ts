@@ -22,6 +22,7 @@ import {
   sendOrderShippedEmail,
 } from "@lib/email"
 import { isValidCep, normalizeCep } from "@lib/shipping/cep"
+import { afterResponse } from "@lib/util/after-response"
 import { getSiteUrl } from "@lib/util/deploy-env"
 import {
   quoteShipping,
@@ -47,12 +48,13 @@ import {
   existingDrafts,
   getOrder,
   patchOrder,
+  retryOnConflict,
   type Order,
 } from "./store"
 
 export { closeOrder, confirmPayment } from "./payment"
 export type { PaymentHint, PaymentOutcome } from "./payment"
-export { generateShipmentForOrder } from "./shipment"
+export { generateShipmentForOrder, hasFinishedLabel } from "./shipment"
 export { getOrder, RevisionConflictError, type Order } from "./store"
 
 // InfinitePay links never expire, so the reservation window is ours to enforce:
@@ -360,14 +362,18 @@ export async function createOrder(input: CheckoutInput) {
     ).commit()
 
     // Ensure customer account is created or updated in Sanity
-    getOrCreateCustomer({
-      name: input.customer.name,
-      email: input.customer.email,
-      phone: maskPhone(input.customer.phone),
-      cpf: maskCpf(input.customer.cpf),
-      address: input.address,
-    }).catch((err) =>
-      console.error("[checkout] failed to create/update customer:", err)
+    await afterResponse(() =>
+      getOrCreateCustomer({
+        name: input.customer.name,
+        email: input.customer.email,
+        phone: maskPhone(input.customer.phone),
+        cpf: maskCpf(input.customer.cpf),
+        address: input.address,
+      }).catch((err) =>
+        console.error(
+          `[checkout] failed to create/update customer (${(err as Error).name})`
+        )
+      )
     )
   } catch (err) {
     console.error("[checkout] payment link failed:", (err as Error).message)
@@ -411,6 +417,20 @@ export function hasOrderAccess(order: Order, token: string | null) {
   return safeEqual(order.accessToken, token)
 }
 
+// How the label is going is the shop's business.
+function publicShipping(shipping: Order["shipping"]) {
+  if (!shipping) return shipping
+  const {
+    labelStatus: _status,
+    labelError: _error,
+    labelLockedUntil: _lock,
+    labelAlertSentAt: _alert,
+    labelPaidAt: _paid,
+    ...rest
+  } = shipping
+  return rest
+}
+
 // What the customer's browser is allowed to see.
 export function toPublicOrder(order: Order) {
   return {
@@ -425,7 +445,7 @@ export function toPublicOrder(order: Order) {
       title: item.title,
       price: item.price,
     })),
-    shipping: order.shipping,
+    shipping: publicShipping(order.shipping),
     subtotal: order.subtotal,
     shippingTotal: order.shippingTotal,
     total: order.total,
@@ -446,10 +466,31 @@ export function toPublicOrder(order: Order) {
 
 export type PublicOrder = ReturnType<typeof toPublicOrder>
 
+type ShippedNotice = {
+  success: boolean
+  // True when an email was due and did not go out: the caller should try again.
+  failed?: boolean
+  message: string
+  order?: Order
+}
+
+// Written only after the email went out: a run that stops or fails leaves no
+// trace, and the next delivery sends with the same key. A write here before
+// that would also fire the Sanity webhook again.
+function recordShippedEmail(orderId: string, sentAt: string, force: boolean) {
+  return retryOnConflict(`[orders] shipping email ${orderId}`, async () => {
+    const order = await getOrder(orderId)
+    if (!order || (order.shippedEmailSentAt && !force)) return
+    await patchOrder(writeClient.transaction(), orderId, (patch) =>
+      patch.ifRevisionId(order._rev).set({ shippedEmailSentAt: sentAt })
+    ).commit()
+  })
+}
+
 export async function notifyOrderShipped(
   orderIdOrNumber: string,
   options?: { force?: boolean; toEmail?: string }
-): Promise<{ success: boolean; message: string; order?: Order }> {
+): Promise<ShippedNotice> {
   let order: Order | null = null
   if (orderIdOrNumber.startsWith("order.")) {
     order = await writeClient.fetch(ORDER_BY_ID_QUERY, { id: orderIdOrNumber })
@@ -509,27 +550,27 @@ export async function notifyOrderShipped(
       }
     : order
 
-  const baseUrl = getSiteUrl()
-  const sent = await sendOrderShippedEmail(orderToSend, baseUrl)
+  const resend =
+    options?.toEmail || options?.force ? String(Date.now()) : undefined
+  const sent = await sendOrderShippedEmail(orderToSend, getSiteUrl(), resend)
   if (!sent) {
     return {
       success: false,
+      failed: true,
       message: `Falha ao enviar e-mail para ${recipientEmail}. Verifique a configuração do Resend (RESEND_API_KEY).`,
     }
   }
 
   if (!options?.toEmail) {
     const shippedEmailSentAt = new Date().toISOString()
-    await patchOrder(writeClient.transaction(), order._id, (patch) =>
-      patch.set({ shippedEmailSentAt })
-    ).commit()
+    await recordShippedEmail(order._id, shippedEmailSentAt, !!options?.force)
     order = { ...order, shippedEmailSentAt }
   }
 
   console.info(
-    `[orders] shipped notification email sent for order ${
-      order.number
-    } to ${recipientEmail}${options?.toEmail ? " (test email)" : ""}`
+    `[orders] shipped notification email sent for order ${order.number}${
+      options?.toEmail ? " (test email)" : ""
+    }`
   )
 
   return {

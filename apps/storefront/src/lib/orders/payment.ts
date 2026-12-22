@@ -2,14 +2,9 @@ import "server-only"
 
 import crypto from "node:crypto"
 
-import {
-  sendOrderConfirmationEmail,
-  sendOwnerAlertEmail,
-  sendStoreSaleNotificationEmail,
-  type OwnerAlertReason,
-} from "@lib/email"
+import { sendOwnerAlertEmail, type OwnerAlertReason } from "@lib/email"
 import { checkPayment, type PaymentCheck } from "@lib/payments/infinitepay"
-import { getSiteUrl } from "@lib/util/deploy-env"
+import { afterResponse } from "@lib/util/after-response"
 import {
   OTHER_ORDERS_WITH_TRANSACTION_QUERY,
   PAYMENT_EVENT_BY_ID_QUERY,
@@ -21,7 +16,8 @@ import type {
   PAYMENT_EVENT_BY_ID_QUERY_RESULT,
   PIECE_LOCKS_QUERY_RESULT,
 } from "../../../sanity.types"
-import { generateShipmentForOrder } from "./shipment"
+import { finishPaidOrder } from "./after-payment"
+import { needsCarrier } from "./shipment"
 import { getOrder, patchOrder, retryOnConflict, type Order } from "./store"
 
 export type PaymentEvent = NonNullable<PAYMENT_EVENT_BY_ID_QUERY_RESULT>
@@ -409,7 +405,13 @@ function decide(state: State, attempt: Attempt, date: Date): Decision {
 
   return verdict("paid", {
     addTransaction: transactionNsu,
-    order: { payment, status: "pago" },
+    order: {
+      payment,
+      status: "pago",
+      // Written with the payment, so the work that follows is never forgotten.
+      afterPayment: "pendente",
+      ...(needsCarrier(order) ? { "shipping.labelStatus": "pendente" } : {}),
+    },
     sell: { soldAt: now, pieces },
   })
 }
@@ -463,29 +465,6 @@ async function commitDecision(
     }
   }
   await tx.commit()
-}
-
-// The customer is told, the label bought and the shop notified.
-async function runAfterPayment(order: Order) {
-  sendOrderConfirmationEmail(order, getSiteUrl()).catch((err) =>
-    console.error("[orders] customer confirmation email failed:", err)
-  )
-  if (order.shipping?.serviceId && order.shipping.serviceId > 0) {
-    generateShipmentForOrder(order).catch((err) =>
-      console.error("[orders] automatic shipment generation failed:", err)
-    )
-  }
-  try {
-    if (!(await sendStoreSaleNotificationEmail(order))) {
-      console.error("[orders] store sale notification was not sent")
-    }
-  } catch (err) {
-    console.error(
-      `[orders] store sale notification email failed (${
-        err instanceof Error ? err.name : "unknown error"
-      })`
-    )
-  }
 }
 
 // Confirms a payment reported by the webhook or the redirect. Their data is only a
@@ -545,7 +524,9 @@ export async function confirmPayment(
 
   // The return page only alerts for what it has just written itself.
   if (decision.event || source === "webhook") await alertOwner(state.reportId)
-  if (outcome === "paid") await runAfterPayment(updated)
+  if (outcome === "paid") {
+    await afterResponse(() => finishPaidOrder(order._id))
+  }
 
   return { order: updated, outcome }
 }

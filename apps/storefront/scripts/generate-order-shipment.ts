@@ -9,7 +9,12 @@ if (fs.existsSync(envPath) && typeof proc.loadEnvFile === "function") {
 
 import { writeClient } from "../src/sanity/write-client"
 import { ORDER_BY_ID_QUERY, ORDER_BY_NUMBER_QUERY } from "../src/sanity/queries"
-import { generateShipmentForOrder, type Order } from "../src/lib/orders"
+import {
+  generateShipmentForOrder,
+  getOrder,
+  hasFinishedLabel,
+  type Order,
+} from "../src/lib/orders"
 
 async function main() {
   const arg = process.argv[2]
@@ -39,14 +44,15 @@ async function main() {
     console.error(`No label: the order status is "${order.status}", and only paid orders ("pago") get one.`)
     process.exit(1)
   }
-  if (order.shipping?.melhorEnvioOrderId) {
+  if (hasFinishedLabel(order)) {
     console.error("No label: this order already has one in Melhor Envio.")
     process.exit(1)
   }
 
   const result = await generateShipmentForOrder(order)
   if (!result) {
-    console.error("Failed to generate shipment. Check the logs above.")
+    const reason = (await getOrder(order._id))?.shipping?.labelError
+    console.error(reason ?? "Failed to generate shipment. Check the logs above.")
     process.exit(1)
   }
 

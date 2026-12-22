@@ -15,6 +15,9 @@ const text = (value: unknown) =>
 
 const received = () => NextResponse.json({ received: true })
 
+// The work after a payment runs on once the answer is sent.
+export const maxDuration = 60
+
 // InfinitePay does not sign webhooks: the URL carries our secret, and the payment is
 // confirmed through payment_check before anything changes.
 export async function POST(req: NextRequest) {

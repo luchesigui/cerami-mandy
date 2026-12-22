@@ -41,6 +41,9 @@ const markedOrder: Order = {
   status: "pago",
   trackingCode: marker("tracking"),
   shippedEmailSentAt: marker("shippedAt"),
+  afterPayment: "pendente",
+  confirmationEmailSentAt: marker("confirmedAt"),
+  storeNotifiedAt: marker("notifiedAt"),
   conflictNote: marker("conflictNote"),
   accessToken: marker("token"),
   customer: {

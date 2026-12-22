@@ -36,6 +36,11 @@ export async function POST(req: NextRequest) {
     if (!ORDER_ID.test(id)) return reply(false, 400)
 
     const result = await notifyOrderShipped(id)
+    // An email that was due and did not go out: a 500 makes Sanity try again.
+    if (result.failed) {
+      console.error("[webhooks/sanity-order] shipping email failed")
+      return reply(false, 500)
+    }
     // Nothing to send is a normal outcome: a 200 keeps Sanity from retrying.
     // result.message may hold the customer's email, so it is not logged.
     if (!result.success) {
@@ -44,8 +49,9 @@ export async function POST(req: NextRequest) {
     return reply(result.success)
   } catch (err) {
     console.error(
-      "[webhooks/sanity-order] error processing order shipment:",
-      err
+      `[webhooks/sanity-order] error processing order shipment (${
+        (err as Error).name
+      })`
     )
     return reply(false, 500)
   }

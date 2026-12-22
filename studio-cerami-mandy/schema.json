@@ -683,6 +683,37 @@
         },
         "optional": true
       },
+      "afterPayment": {
+        "type": "objectAttribute",
+        "value": {
+          "type": "union",
+          "of": [
+            {
+              "type": "string",
+              "value": "pendente"
+            },
+            {
+              "type": "string",
+              "value": "concluido"
+            }
+          ]
+        },
+        "optional": true
+      },
+      "confirmationEmailSentAt": {
+        "type": "objectAttribute",
+        "value": {
+          "type": "string"
+        },
+        "optional": true
+      },
+      "storeNotifiedAt": {
+        "type": "objectAttribute",
+        "value": {
+          "type": "string"
+        },
+        "optional": true
+      },
       "customer": {
         "type": "objectAttribute",
         "value": {
@@ -878,6 +909,67 @@
               "optional": true
             },
             "labelUrl": {
+              "type": "objectAttribute",
+              "value": {
+                "type": "string"
+              },
+              "optional": true
+            },
+            "labelStatus": {
+              "type": "objectAttribute",
+              "value": {
+                "type": "union",
+                "of": [
+                  {
+                    "type": "string",
+                    "value": "pendente"
+                  },
+                  {
+                    "type": "string",
+                    "value": "no_carrinho"
+                  },
+                  {
+                    "type": "string",
+                    "value": "paga"
+                  },
+                  {
+                    "type": "string",
+                    "value": "gerada"
+                  },
+                  {
+                    "type": "string",
+                    "value": "falhou"
+                  },
+                  {
+                    "type": "string",
+                    "value": "aguardando_saldo"
+                  }
+                ]
+              },
+              "optional": true
+            },
+            "labelError": {
+              "type": "objectAttribute",
+              "value": {
+                "type": "string"
+              },
+              "optional": true
+            },
+            "labelPaidAt": {
+              "type": "objectAttribute",
+              "value": {
+                "type": "string"
+              },
+              "optional": true
+            },
+            "labelLockedUntil": {
+              "type": "objectAttribute",
+              "value": {
+                "type": "string"
+              },
+              "optional": true
+            },
+            "labelAlertSentAt": {
               "type": "objectAttribute",
               "value": {
                 "type": "string"

@@ -79,6 +79,7 @@ describe("the daily job route", () => {
             digested: 0,
             failed: 0,
           },
+          "after-payment": { done: 0, waiting: 0 },
           cleanup: { loginCodes: 0, rateLimits: 0 },
         },
       },
@@ -97,7 +98,11 @@ describe("the daily job route", () => {
       status: 500,
       body: {
         ok: false,
-        jobs: { payments: { error: true }, cleanup: { error: true } },
+        jobs: {
+          payments: { error: true },
+          "after-payment": { error: true },
+          cleanup: { error: true },
+        },
       },
     })
   })

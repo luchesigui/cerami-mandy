@@ -199,3 +199,68 @@ describe("sanity-order webhook events", () => {
     expect(response).toEqual({ status: 500, text: '{"ok":false}' })
   })
 })
+
+describe("sanity-order webhook deliveries", () => {
+  const stored = () => fake.docs.get(shipped._id)
+
+  it("answers 500 when the email fails, and the retry sends it", async () => {
+    const before = stored()
+    net.on(RESEND, () => new Response("{}", { status: 500 }))
+
+    expect(await sendSigned({ _id: shipped._id })).toEqual({
+      status: 500,
+      text: '{"ok":false}',
+    })
+    // Nothing written, so the failure does not fire the webhook again.
+    expect(stored()?._rev).toBe(before?._rev)
+
+    net.on(RESEND, () => ({ id: "email-1" }))
+
+    expect((await sendSigned({ _id: shipped._id })).status).toBe(200)
+    expect(stored()?.shippedEmailSentAt).toBeTruthy()
+
+    // The delivery that the record itself causes.
+    const sends = emails().length
+    expect(await sendSigned({ _id: shipped._id })).toEqual({
+      status: 200,
+      text: '{"ok":false}',
+    })
+    expect(emails()).toHaveLength(sends)
+  })
+
+  it("sends one email when two arrive at the same time", async () => {
+    vi.useRealTimers()
+    const orders = await import("@lib/orders")
+    // Neither is answered before both have asked, as two deliveries that overlap.
+    let release = () => {}
+    const both = new Promise<void>((resolve) => (release = resolve))
+    net.on(RESEND, async () => {
+      if (emails().length === 2) release()
+      await both
+      return { id: "email-1" }
+    })
+    let writes = 0
+    fake.beforeCommit = () => {
+      writes++
+    }
+
+    await Promise.all([1, 2].map(() => orders.notifyOrderShipped(shipped._id)))
+
+    // Resend sends one email for the two requests.
+    expect(emails().map((call) => call.headers["idempotency-key"])).toEqual([
+      `shipped/${shipped._id}`,
+      `shipped/${shipped._id}`,
+    ])
+    expect(emails()[0].body).toEqual(emails()[1].body)
+    // The second record loses the revision and finds it done.
+    expect(writes).toBe(2)
+    expect(stored()?.shippedEmailSentAt).toBeTruthy()
+  })
+
+  it("logs no email address", async () => {
+    await sendSigned({ _id: shipped._id })
+
+    const logged = JSON.stringify(vi.mocked(console.info).mock.calls)
+    expect(logged).not.toContain(FAKE_CUSTOMER.email)
+  })
+})

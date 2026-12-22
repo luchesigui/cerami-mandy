@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from "next/server"
 
-import { generateShipmentForOrder, getOrder } from "@lib/orders"
+import {
+  generateShipmentForOrder,
+  getOrder,
+  hasFinishedLabel,
+} from "@lib/orders"
 import { safeEqual } from "@lib/safe-equal"
 import { ORDER_BY_NUMBER_QUERY } from "@/sanity/queries"
 import { writeClient } from "@/sanity/write-client"
@@ -9,6 +13,9 @@ const UUID = /^[0-9a-f-]{36}$/
 
 const fail = (error: string, status: number) =>
   NextResponse.json({ error }, { status })
+
+// The work after a payment runs on once the answer is sent.
+export const maxDuration = 60
 
 export async function POST(
   req: NextRequest,
@@ -33,7 +40,7 @@ export async function POST(
     if (order.status !== "pago") {
       return fail("O pedido não está com o status pago.", 409)
     }
-    if (order.shipping?.melhorEnvioOrderId) {
+    if (hasFinishedLabel(order)) {
       return fail("Este pedido já tem etiqueta.", 409)
     }
 
