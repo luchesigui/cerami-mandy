@@ -669,3 +669,60 @@ export async function sendOwnerAlertEmail(
     AbortSignal.timeout(10_000)
   )
 }
+
+// The reports the shop could not confirm yet, in one email.
+export async function sendPaymentDigestEmail(
+  reports: {
+    orderNumber?: string | null
+    transactionNsu?: string | null
+    receivedAt?: string | null
+  }[],
+  idempotencyKey: string
+) {
+  const storeEmail = process.env.STORE_NOTIFICATION_EMAIL
+  if (!storeEmail) {
+    console.error("[email] STORE_NOTIFICATION_EMAIL not set; digest skipped")
+    return false
+  }
+
+  const date = (value?: string | null) =>
+    value
+      ? new Date(value).toLocaleString("pt-BR", {
+          timeZone: "America/Sao_Paulo",
+          dateStyle: "short",
+          timeStyle: "short",
+        })
+      : "sem data"
+
+  const body = html`
+    <!DOCTYPE html>
+    <html>
+    <head><meta charset="utf-8"></head>
+    <body style="font-family: sans-serif; padding: 20px; color: #13110C;">
+      <h2>Pagamentos a verificar</h2>
+      <p>A InfinitePay avisou destes pagamentos, mas a loja ainda não conseguiu confirmá-los.</p>
+      <ul>
+        ${reports.map(
+          (report) => html`<li style="margin-bottom: 10px;">
+          <strong>Pedido ${report.orderNumber || "não identificado"}</strong>,
+          recebido em ${date(report.receivedAt)}<br>
+          Id da transação: ${report.transactionNsu || "não informado"}
+        </li>`
+        )}
+      </ul>
+      <p><strong>O que conferir no app da InfinitePay:</strong> procure cada transação pelo id e veja se o pagamento foi aprovado e qual foi o valor. Se o dinheiro entrou, não venda a peça de novo: fale com o cliente antes de enviar ou estornar.</p>
+      <p>A loja tenta confirmar de novo uma vez por dia. A lista também está em "Pagamentos a verificar" no Sanity Studio.</p>
+    </body>
+    </html>
+  `
+
+  return sendEmail(
+    {
+      to: storeEmail,
+      subject: "Pagamentos a verificar",
+      html: body,
+      idempotencyKey,
+    },
+    AbortSignal.timeout(10_000)
+  )
+}

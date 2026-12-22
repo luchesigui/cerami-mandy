@@ -131,6 +131,12 @@ const alert = (order: Order) =>
       order === markedOrder ? marker("transaction") : "txn-test",
   })
 
+const digest = (orderNumber: string, transactionNsu: string) =>
+  email.sendPaymentDigestEmail(
+    [{ orderNumber, transactionNsu, receivedAt: "2030-01-10T12:00:00Z" }],
+    "payment-digest/test"
+  )
+
 type Case = {
   run: () => Promise<unknown>
   // Fields of the marked data that the email shows.
@@ -211,6 +217,10 @@ const marked: Record<string, Case> = {
       "customerEmail",
       "phone",
     ],
+  },
+  sendPaymentDigestEmail: {
+    run: () => digest(marker("number"), marker("transaction")),
+    shows: ["number", "transaction"],
   },
 }
 
@@ -344,6 +354,10 @@ const ordinary: Record<string, { run: () => Promise<unknown>; has: string[] }> =
     sendOwnerAlertEmail: {
       run: () => alert(ordinaryOrder),
       has: ["CM-1001", "Peça não estava mais disponível.", "Maria de Teste"],
+    },
+    sendPaymentDigestEmail: {
+      run: () => digest("CM-1001", "txn-test"),
+      has: ["Pedido CM-1001", "txn-test", "10/01/2030"],
     },
   }
 

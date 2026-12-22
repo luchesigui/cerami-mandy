@@ -183,6 +183,51 @@ export async function noteFailedAttempt(id: string, reason: string) {
   }
 }
 
+// Confirms a stored report, for the webhook and for the scheduled job. Returns
+// false when it has to be tried again. The order is the one just read.
+export async function confirmReport(
+  order: Order,
+  reportId: string,
+  hint: PaymentHint
+) {
+  let failure: string
+  try {
+    const { outcome } = await confirmPayment(order, hint, { source: "webhook" })
+    if (outcome !== "inconclusive") return true
+    failure = "payment_check: not paid"
+    await alertOwner(reportId)
+  } catch (err) {
+    failure = err instanceof Error ? `${err.name}: ${err.message}` : "unknown"
+    console.error(`[payments] ${order.number}: ${failure.slice(0, 300)}`)
+  }
+  await noteFailedAttempt(reportId, failure)
+  return false
+}
+
+// Hands a report that is still pending to the owner.
+export async function giveUpOnReport(
+  id: string,
+  outcome: "inconclusive" | "incomplete" | "unknown_order"
+) {
+  const changed = await retryOnConflict(`[payments] ${id}`, async () => {
+    const event = await getPaymentEvent(id)
+    if (event?.status !== "pendente") return false
+    await writeClient
+      .patch(id)
+      .ifRevisionId(event._rev)
+      .set({
+        status: "atencao",
+        outcome,
+        updatedAt: new Date().toISOString(),
+      })
+      .unset(["alertSentAt"])
+      .commit()
+    return true
+  })
+  if (changed) await alertOwner(id)
+  return changed
+}
+
 // Sends the alert of an event that needs attention and has none yet. Never throws.
 export async function alertOwner(id: string) {
   try {

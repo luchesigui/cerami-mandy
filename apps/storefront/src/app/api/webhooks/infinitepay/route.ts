@@ -1,9 +1,8 @@
 import { NextRequest, NextResponse } from "next/server"
 
-import { confirmPayment, getOrder } from "@lib/orders"
+import { getOrder } from "@lib/orders"
 import {
-  alertOwner,
-  noteFailedAttempt,
+  confirmReport,
   reportUnprocessable,
   storeReport,
 } from "@lib/orders/payment"
@@ -62,18 +61,7 @@ export async function POST(req: NextRequest) {
   const report = await storeReport(order, hint)
   if (report.status === "resolvido") return received()
 
-  let failure: string
-  try {
-    const { outcome } = await confirmPayment(order, hint, { source: "webhook" })
-    if (outcome !== "inconclusive") return received()
-    failure = "payment_check: not paid"
-    await alertOwner(report._id)
-  } catch (err) {
-    failure = err instanceof Error ? `${err.name}: ${err.message}` : "unknown"
-    console.error(`[webhook] ${order.number}: ${failure.slice(0, 300)}`)
-  }
-
-  await noteFailedAttempt(report._id, failure)
+  if (await confirmReport(order, report._id, hint)) return received()
   // 400 asks InfinitePay to retry later.
   return NextResponse.json({ error: "retry" }, { status: 400 })
 }

@@ -1,5 +1,6 @@
 import type { StructureResolver } from 'sanity/structure'
 import { BillIcon } from '@sanity/icons/Bill'
+import { CreditCardIcon } from '@sanity/icons/CreditCard'
 import { UsersIcon } from '@sanity/icons/Users'
 
 const orderList = (S: Parameters<StructureResolver>[0], title: string, filter: string) =>
@@ -8,6 +9,14 @@ const orderList = (S: Parameters<StructureResolver>[0], title: string, filter: s
     .schemaType('order')
     .filter(`_type == "order" && ${filter}`)
     .defaultOrdering([{ field: 'createdAt', direction: 'desc' }])
+    .initialValueTemplates([])
+
+const paymentEventList = (S: Parameters<StructureResolver>[0], title: string, filter: string) =>
+  S.documentList()
+    .title(title)
+    .schemaType('paymentEvent')
+    .filter(`_type == "paymentEvent" && ${filter}`)
+    .defaultOrdering([{ field: 'receivedAt', direction: 'desc' }])
     .initialValueTemplates([])
 
 export const structure: StructureResolver = (S) =>
@@ -53,6 +62,16 @@ export const structure: StructureResolver = (S) =>
               S.listItem().title('Todos').child(orderList(S, 'Todos os pedidos', 'true')),
             ]),
         ),
+      S.listItem()
+        .title('Pagamentos a verificar')
+        .icon(CreditCardIcon)
+        .child(
+          paymentEventList(S, 'Pagamentos a verificar', 'status in ["pendente", "atencao"]'),
+        ),
+      S.listItem()
+        .title('Todos os eventos de pagamento')
+        .icon(CreditCardIcon)
+        .child(paymentEventList(S, 'Todos os eventos de pagamento', 'true')),
       S.divider(),
       S.listItem()
         .title('Clientes')
