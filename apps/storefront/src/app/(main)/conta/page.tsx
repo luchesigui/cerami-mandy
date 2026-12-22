@@ -14,6 +14,7 @@ import type { PublicOrder } from "@lib/orders"
 import { isValidCep, maskCep, normalizeCep } from "@lib/shipping/cep"
 import { useAuth } from "@modules/auth/auth-context"
 import LocalizedClientLink from "@modules/common/components/localized-client-link"
+import ResumePaymentLink from "@modules/orders/components/resume-payment-link"
 import { formatShippingPrice } from "@/sanity/format"
 
 type CustomerData = {
@@ -537,6 +538,12 @@ export default function AccountPage() {
                         </span>
                       )}
                     </div>
+
+                    <ResumePaymentLink
+                      orderId={order.id}
+                      status={order.status}
+                      expiresAt={order.expiresAt}
+                    />
 
                     <LocalizedClientLink
                       href={`/pedido/${order.id}`}

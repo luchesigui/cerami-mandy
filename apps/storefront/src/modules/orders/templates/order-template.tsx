@@ -1,11 +1,12 @@
 "use client"
 
 import { useSearchParams } from "next/navigation"
-import { useEffect, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 
 import type { PublicOrder } from "@lib/orders"
 import { isLocalPickupId } from "@lib/shipping/types"
 import { useBag } from "@modules/bag/bag-context"
+import { browserStorage, followOrder } from "@modules/bag/pending-order"
 import LocalizedClientLink from "@modules/common/components/localized-client-link"
 import { formatShippingPrice } from "@/sanity/format"
 
@@ -79,7 +80,7 @@ const Summary = ({ order }: { order: PublicOrder }) => {
 }
 
 const OrderTemplate = ({ orderId, token }: Props) => {
-  const { clear } = useBag()
+  const { clear, settlePending } = useBag()
   const searchParams = useSearchParams()
   // On the way back from InfinitePay the URL carries transaction_nsu and slug,
   // which the API uses to confirm the payment.
@@ -106,15 +107,15 @@ const OrderTemplate = ({ orderId, token }: Props) => {
     [endpoint, returning]
   )
 
-  const paid =
-    order?.status === "pago" ||
-    order?.status === "pago_conflito" ||
-    order?.status === "enviado" ||
-    order?.status === "entregue"
-
+  // One effect for the bag and the pending order, so neither undoes the other.
+  const follow = useMemo(() => followOrder(orderId, browserStorage), [orderId])
+  const status = order?.status
   useEffect(() => {
-    if (paid) clear()
-  }, [paid, clear])
+    const step = follow(status, returning)
+    if (step.kind === "wait") return
+    settlePending(orderId, step.kind === "remove" ? step.productIds : [])
+    if (step.kind === "clear") clear()
+  }, [follow, status, returning, orderId, settlePending, clear])
 
   if (!order) {
     return (

@@ -10,6 +10,8 @@ import {
 } from "react"
 import { usePathname, useRouter } from "next/navigation"
 
+import { clearPendingOrders } from "@modules/bag/pending-order"
+
 export type CustomerSession = {
   id?: string
   name?: string
@@ -79,6 +81,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [fetchSession])
 
   const logout = useCallback(async () => {
+    clearPendingOrders()
     try {
       await fetch("/api/auth/sair", { method: "POST" })
     } catch {

@@ -18,7 +18,9 @@ import LocalizedClientLink from "@modules/common/components/localized-client-lin
 import { useBag } from "../bag-context"
 import BagItems from "../components/bag-items"
 import OrderSummary from "../components/order-summary"
+import PendingOrders from "../components/pending-orders"
 import ShippingCalculator from "../components/shipping-calculator"
+import { findPendingOrder, localExpiry, payPath } from "../pending-order"
 import { useBagProducts } from "../use-bag-products"
 
 const STORAGE_KEY = "cerami-checkout"
@@ -166,10 +168,11 @@ const Field = ({
   </label>
 )
 
-const CheckoutTemplate = () => {
+const CheckoutContent = () => {
   const bag = useBag()
   const { setCep } = bag
-  const { items, missing, subtotal, hasUnavailable, loading } = useBagProducts()
+  const { buyItems, buyMissing, subtotal, hasUnavailable, loading } =
+    useBagProducts()
   const [form, setForm] = useState<CustomerForm>(EMPTY_FORM)
   const [formReady, setFormReady] = useState(false)
   const [cepError, setCepError] = useState<string | null>(null)
@@ -229,6 +232,15 @@ const CheckoutTemplate = () => {
       // Storage unavailable; the form still works for this visit.
     }
   }, [form, formReady])
+
+  // Coming back from the payment page may restore this page as it was left.
+  useEffect(() => {
+    const restored = (event: PageTransitionEvent) => {
+      if (event.persisted) setSubmitting(false)
+    }
+    window.addEventListener("pageshow", restored)
+    return () => window.removeEventListener("pageshow", restored)
+  }, [])
 
   // A valid CEP drives both the shipping quote and the address autofill.
   useEffect(() => {
@@ -313,6 +325,35 @@ const CheckoutTemplate = () => {
     )
   }
 
+  // A second order for reserved pieces would be refused.
+  const onlyPending = bag.buyIds.length
+    ? undefined
+    : findPendingOrder(bag.pending, bag.ids[0])
+  if (onlyPending) {
+    return (
+      <div className="flex flex-col items-center px-6 py-24 text-center text-[#13110C]">
+        <h1 className="text-2xl font-bold">
+          Essas peças já estão reservadas para você
+        </h1>
+        <p className="mt-3 text-sm text-[#13110C]/70">
+          Falta só o pagamento.
+        </p>
+        <a
+          href={payPath(onlyPending)}
+          className="mt-8 rounded-full bg-[#FCAB42] px-10 py-3.5 text-base font-bold uppercase"
+        >
+          Continuar pagamento
+        </a>
+        <LocalizedClientLink
+          href="/sacola"
+          className="mt-4 text-xs uppercase underline underline-offset-2"
+        >
+          Voltar para a sacola
+        </LocalizedClientLink>
+      </div>
+    )
+  }
+
   const handlePay = async () => {
     setAttemptedSubmit(true)
 
@@ -334,6 +375,7 @@ const CheckoutTemplate = () => {
 
     setSubmitting(true)
     setSubmitError(null)
+    const productIds = bag.buyIds
     try {
       const res = await fetch("/api/checkout", {
         method: "POST",
@@ -354,13 +396,14 @@ const CheckoutTemplate = () => {
             city: form.city.trim(),
             state: form.state.trim().toUpperCase(),
           },
-          productIds: bag.ids,
+          productIds,
           shippingServiceId: bag.shipping.id,
         }),
       })
       const data = (await res.json()) as {
         orderId?: string
         accessToken?: string
+        expiresAt?: string
         error?: string
       }
       if (!res.ok || !data.orderId || !data.accessToken) {
@@ -370,6 +413,16 @@ const CheckoutTemplate = () => {
         setSubmitting(false)
         return
       }
+      bag.savePending({
+        orderId: data.orderId,
+        accessToken: data.accessToken,
+        expiresAt: localExpiry({
+          expiresAt: data.expiresAt,
+          serverDate: res.headers.get("date"),
+          now: Date.now(),
+        }),
+        productIds,
+      })
       // Straight to InfinitePay; the order page is where it sends the customer back.
       const token = encodeURIComponent(data.accessToken)
       const orderPage = `/pedido/${data.orderId}`
@@ -580,7 +633,7 @@ const CheckoutTemplate = () => {
 
       <aside className="h-fit space-y-6 rounded-3xl bg-[#FFF6E8] p-6">
         <h2 className="text-sm font-bold uppercase tracking-wide">Resumo do pedido</h2>
-        <BagItems items={items} missing={missing} editable={false} />
+        <BagItems items={buyItems} missing={buyMissing} editable={false} />
         <OrderSummary subtotal={subtotal} />
         <div>
           <button
@@ -631,5 +684,12 @@ const CheckoutTemplate = () => {
     </div>
   )
 }
+
+const CheckoutTemplate = () => (
+  <>
+    <PendingOrders />
+    <CheckoutContent />
+  </>
+)
 
 export default CheckoutTemplate

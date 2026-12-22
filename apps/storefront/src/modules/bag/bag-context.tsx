@@ -6,10 +6,21 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react"
 
 import { isLocalPickup, type ShippingOption } from "@lib/shipping/types"
+
+import {
+  browserStorage,
+  forgetPendingOrder,
+  savePendingOrder,
+  setPendingExpiry,
+  splitBag,
+  watchPendingOrders,
+  type PendingOrder,
+} from "./pending-order"
 
 const STORAGE_KEY = "cerami-bag"
 
@@ -28,6 +39,13 @@ type BagContextValue = BagState & {
   setCep: (cep: string) => void
   setShipping: (option: ShippingOption | null) => void
   clear: () => void
+  pending: PendingOrder[]
+  // Bag pieces that are not already in a pending order.
+  buyIds: string[]
+  savePending: (order: PendingOrder) => void
+  // Forgets the order and takes the pieces it bought out of the bag.
+  settlePending: (orderId: string, boughtIds?: string[]) => void
+  extendPending: (orderId: string, expiresAt: string) => void
 }
 
 const EMPTY: BagState = { ids: [], cep: "", shipping: null }
@@ -52,6 +70,18 @@ const readStorage = (): BagState => {
 export function BagProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<BagState>(EMPTY)
   const [hydrated, setHydrated] = useState(false)
+  const [pending, setPending] = useState<PendingOrder[]>([])
+  const excluded = useRef<string | null>(null)
+
+  useEffect(
+    () =>
+      watchPendingOrders({
+        storage: browserStorage(),
+        target: window,
+        onChange: setPending,
+      }),
+    []
+  )
 
   useEffect(() => {
     setState(readStorage())
@@ -110,6 +140,47 @@ export function BagProvider({ children }: { children: React.ReactNode }) {
     setState((prev) => ({ ...EMPTY, cep: prev.cep }))
   }, [])
 
+  const savePending = useCallback((order: PendingOrder) => {
+    setPending(savePendingOrder(browserStorage(), order, Date.now()))
+  }, [])
+
+  const settlePending = useCallback(
+    (orderId: string, boughtIds: string[] = []) => {
+      setPending(
+        forgetPendingOrder(browserStorage(), orderId, Date.now()).orders
+      )
+      if (!boughtIds.length) return
+      setState((prev) => ({
+        ...prev,
+        ids: prev.ids.filter((id) => !boughtIds.includes(id)),
+      }))
+    },
+    []
+  )
+
+  const extendPending = useCallback((orderId: string, expiresAt: string) => {
+    setPending(
+      setPendingExpiry(browserStorage(), orderId, expiresAt, Date.now())
+    )
+  }, [])
+
+  const { pendingIds, buyIds } = useMemo(
+    () => splitBag(state.ids, pending),
+    [state.ids, pending]
+  )
+
+  // A carrier quote is for a set of pieces, which changes with the pending orders.
+  useEffect(() => {
+    if (!hydrated) return
+    const key = pendingIds.join(",")
+    const changed = excluded.current !== null && excluded.current !== key
+    excluded.current = key
+    if (!changed) return
+    setState((prev) =>
+      isLocalPickup(prev.shipping) ? prev : { ...prev, shipping: null }
+    )
+  }, [pendingIds, hydrated])
+
   const value = useMemo(
     () => ({
       ...state,
@@ -121,8 +192,27 @@ export function BagProvider({ children }: { children: React.ReactNode }) {
       setCep,
       setShipping,
       clear,
+      pending,
+      buyIds,
+      savePending,
+      settlePending,
+      extendPending,
     }),
-    [state, hydrated, has, add, remove, setCep, setShipping, clear]
+    [
+      state,
+      hydrated,
+      has,
+      add,
+      remove,
+      setCep,
+      setShipping,
+      clear,
+      pending,
+      buyIds,
+      savePending,
+      settlePending,
+      extendPending,
+    ]
   )
 
   return <BagContext.Provider value={value}>{children}</BagContext.Provider>

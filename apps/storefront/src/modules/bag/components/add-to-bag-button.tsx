@@ -1,9 +1,11 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import LocalizedClientLink from "@modules/common/components/localized-client-link"
 import FairModeModal from "./fair-mode-modal"
+import { getBagProducts } from "../actions"
 import { useBag } from "../bag-context"
+import { findPendingOrder, payPath } from "../pending-order"
 
 type Props = {
   productId: string
@@ -17,12 +19,29 @@ const buttonClassName =
 const AddToBagButton = ({
   productId,
   soldOut,
-  reserved = false,
+  reserved: reservedOnLoad = false,
   productTitle,
 }: Props) => {
-  const { add, has, hydrated } = useBag()
+  const { add, has, hydrated, pending } = useBag()
+  const order = findPendingOrder(pending, productId)
+  const held = !!order
+  const wasHeld = useRef(false)
+  const [refreshed, setRefreshed] = useState<boolean | null>(null)
+  const reserved = refreshed ?? reservedOnLoad
   const [checking, setChecking] = useState(false)
   const [modalOpen, setModalOpen] = useState(false)
+  // The page was rendered while our own reservation may have been in place.
+  useEffect(() => {
+    if (held) {
+      wasHeld.current = true
+      return
+    }
+    if (!wasHeld.current) return
+    wasHeld.current = false
+    getBagProducts([productId])
+      .then(([product]) => product && setRefreshed(product.reserved))
+      .catch(() => undefined)
+  }, [held, productId])
   if (soldOut)
     return (
       <button
@@ -33,6 +52,17 @@ const AddToBagButton = ({
       >
         Vendida
       </button>
+    )
+  if (order)
+    return (
+      <div className="flex flex-col items-start">
+        <p className="mt-4 text-sm font-bold text-[#13110C]">
+          Reservada para você
+        </p>
+        <a href={payPath(order)} className={buttonClassName}>
+          Continuar pagamento
+        </a>
+      </div>
     )
   if (reserved && !(hydrated && has(productId)))
     return (

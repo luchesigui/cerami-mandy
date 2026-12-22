@@ -18,12 +18,12 @@ type Props = {
 }
 
 const ShippingCalculator = ({ showCepInput = true }: Props) => {
-  const { ids, cep, shipping, hydrated, setCep, setShipping } = useBag()
+  const { buyIds, cep, shipping, hydrated, setCep, setShipping } = useBag()
   const [input, setInput] = useState("")
   const [options, setOptions] = useState<ShippingOption[]>([LOCAL_PICKUP_OPTION])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const idsKey = ids.join(",")
+  const idsKey = buyIds.join(",")
 
   useEffect(() => {
     if (hydrated) setInput(maskCep(cep))
