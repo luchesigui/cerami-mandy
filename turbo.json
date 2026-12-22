@@ -17,7 +17,8 @@
     "RESEND_API_KEY",
     "EMAIL_FROM",
     "STORE_NOTIFICATION_EMAIL",
-    "AUTH_SECRET"
+    "AUTH_SECRET",
+    "LABEL_ADMIN_SECRET"
   ],
   "globalPassThroughEnv": [
     "VERCEL_ENV",
