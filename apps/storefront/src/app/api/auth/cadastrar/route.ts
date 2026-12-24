@@ -7,7 +7,7 @@ import {
 } from "@lib/auth/customer"
 import { requestOtp, verifyOtp } from "@lib/auth/otp"
 import { isValidPassword } from "@lib/auth/password"
-import { setSessionCookie } from "@lib/auth/session"
+import { authUnavailableResponse, setSessionCookie } from "@lib/auth/session"
 import { clientIp } from "@lib/client-ip"
 import { rateLimitResponse } from "@lib/rate-limit"
 
@@ -35,6 +35,9 @@ function codeFailure(
 }
 
 export async function POST(req: NextRequest) {
+  const unavailable = authUnavailableResponse()
+  if (unavailable) return unavailable
+
   try {
     const body = ((await req.json().catch(() => null)) ?? {}) as Record<
       string,
@@ -140,11 +143,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({
       ok: true,
-      customer: {
-        id: customer._id,
-        name: customer.name,
-        email: customer.email,
-      },
+      customer: { name: customer.name, email: customer.email },
     })
   } catch (err) {
     console.error(

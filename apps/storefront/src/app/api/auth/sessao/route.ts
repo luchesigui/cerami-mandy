@@ -16,13 +16,6 @@ export async function GET() {
 
   return NextResponse.json({
     authenticated: true,
-    customer: {
-      id: customer._id,
-      name: customer.name,
-      email: customer.email,
-      phone: customer.phone,
-      cpf: customer.cpf,
-      address: customer.address,
-    },
+    customer: { name: customer.name, email: customer.email },
   })
 }

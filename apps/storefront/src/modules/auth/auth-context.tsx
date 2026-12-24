@@ -13,7 +13,6 @@ import { usePathname, useRouter } from "next/navigation"
 import { clearPendingOrders } from "@modules/bag/pending-order"
 
 export type CustomerSession = {
-  id?: string
   name?: string
   email?: string
 }

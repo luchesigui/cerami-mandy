@@ -81,6 +81,7 @@ export const structure: StructureResolver = (S) =>
             .title('Clientes')
             .schemaType('customer')
             .filter('_type == "customer"')
-            .defaultOrdering([{ field: 'createdAt', direction: 'desc' }]),
+            .defaultOrdering([{ field: 'createdAt', direction: 'desc' }])
+            .initialValueTemplates([]),
         ),
     ])

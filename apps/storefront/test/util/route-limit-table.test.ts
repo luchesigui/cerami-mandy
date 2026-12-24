@@ -25,6 +25,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: Date.parse("2030-01-01T12:00:00Z") })
   vi.resetModules()
   stubShopEnv()
+  vi.stubEnv("AUTH_SECRET", "fake-auth-secret-for-tests-only-000000")
   vi.stubEnv("RESEND_API_KEY", "fake-resend-key")
   for (const method of ["error", "info", "warn"] as const) {
     vi.spyOn(console, method).mockImplementation(() => {})

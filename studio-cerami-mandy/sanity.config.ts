@@ -1,6 +1,7 @@
 import {defineConfig} from 'sanity'
 import {structureTool} from 'sanity/structure'
 import {visionTool} from '@sanity/vision'
+import {allowedActions, creatableTemplates} from './documentRules'
 import {schemaTypes} from './schemaTypes'
 import {structure} from './structure'
 
@@ -18,8 +19,10 @@ export default defineConfig({
 
   schema: {
     types: schemaTypes,
-    // Orders and payment records are only created by the storefront.
-    templates: (templates) =>
-      templates.filter((template) => !['order', 'paymentEvent'].includes(template.schemaType)),
+    templates: creatableTemplates,
+  },
+
+  document: {
+    actions: allowedActions,
   },
 })

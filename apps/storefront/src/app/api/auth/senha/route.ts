@@ -5,13 +5,16 @@ import {
   setCustomerPassword,
 } from "@lib/auth/customer"
 import { isValidPassword, verifyPassword } from "@lib/auth/password"
-import { getSession } from "@lib/auth/session"
+import { authUnavailableResponse, getSession } from "@lib/auth/session"
 import { clientIp } from "@lib/client-ip"
 import { rateLimitResponse } from "@lib/rate-limit"
 
 const WINDOW_MS = 10 * 60 * 1000
 
 export async function POST(req: NextRequest) {
+  const unavailable = authUnavailableResponse()
+  if (unavailable) return unavailable
+
   const session = await getSession()
   if (!session) {
     return NextResponse.json({ error: "Não autenticado." }, { status: 401 })

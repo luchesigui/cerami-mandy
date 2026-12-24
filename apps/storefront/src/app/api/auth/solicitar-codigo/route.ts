@@ -2,12 +2,16 @@ import { NextRequest, NextResponse } from "next/server"
 
 import { isValidEmail } from "@lib/br-documents"
 import { requestOtp } from "@lib/auth/otp"
+import { authUnavailableResponse } from "@lib/auth/session"
 import { clientIp } from "@lib/client-ip"
 import { rateLimitResponse } from "@lib/rate-limit"
 
 const WINDOW_MS = 10 * 60 * 1000
 
 export async function POST(req: NextRequest) {
+  const unavailable = authUnavailableResponse()
+  if (unavailable) return unavailable
+
   try {
     const body = (await req.json().catch(() => null)) as {
       email?: unknown

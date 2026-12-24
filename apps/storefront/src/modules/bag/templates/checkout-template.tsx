@@ -13,6 +13,12 @@ import {
 } from "@lib/br-documents"
 import { isValidCep, maskCep, normalizeCep } from "@lib/shipping/cep"
 import { isLocalPickup } from "@lib/shipping/types"
+import {
+  type CheckoutCustomer,
+  type CheckoutForm,
+  fetchCheckoutCustomer,
+  prefillForm,
+} from "@modules/auth/checkout-prefill"
 import LocalizedClientLink from "@modules/common/components/localized-client-link"
 
 import { useBag } from "../bag-context"
@@ -25,21 +31,7 @@ import { useBagProducts } from "../use-bag-products"
 
 const STORAGE_KEY = "cerami-checkout"
 
-type CustomerForm = {
-  name: string
-  email: string
-  phone: string
-  cpf: string
-  cep: string
-  street: string
-  number: string
-  complement: string
-  neighborhood: string
-  city: string
-  state: string
-}
-
-const EMPTY_FORM: CustomerForm = {
+const EMPTY_FORM: CheckoutForm = {
   name: "",
   email: "",
   phone: "",
@@ -53,18 +45,18 @@ const EMPTY_FORM: CustomerForm = {
   state: "",
 }
 
-const readForm = (): CustomerForm => {
+const readForm = (): CheckoutForm => {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY)
-    return raw ? { ...EMPTY_FORM, ...(JSON.parse(raw) as Partial<CustomerForm>) } : EMPTY_FORM
+    return raw ? { ...EMPTY_FORM, ...(JSON.parse(raw) as Partial<CheckoutForm>) } : EMPTY_FORM
   } catch {
     return EMPTY_FORM
   }
 }
 
-type FormErrors = Partial<Record<keyof CustomerForm, string>>
+type FormErrors = Partial<Record<keyof CheckoutForm, string>>
 
-const getFieldErrors = (form: CustomerForm): FormErrors => {
+const getFieldErrors = (form: CheckoutForm): FormErrors => {
   const errors: FormErrors = {}
 
   const nameTrimmed = form.name.trim()
@@ -173,24 +165,15 @@ const CheckoutContent = () => {
   const { setCep } = bag
   const { buyItems, buyMissing, subtotal, hasUnavailable, loading } =
     useBagProducts()
-  const [form, setForm] = useState<CustomerForm>(EMPTY_FORM)
+  const [form, setForm] = useState<CheckoutForm>(EMPTY_FORM)
   const [formReady, setFormReady] = useState(false)
   const [cepError, setCepError] = useState<string | null>(null)
   const lastLookup = useRef("")
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
-  const [touched, setTouched] = useState<Partial<Record<keyof CustomerForm, boolean>>>({})
+  const [touched, setTouched] = useState<Partial<Record<keyof CheckoutForm, boolean>>>({})
   const [attemptedSubmit, setAttemptedSubmit] = useState(false)
-  const [customerSession, setCustomerSession] = useState<{
-    authenticated: boolean
-    customer?: {
-      name?: string | null
-      email?: string
-      phone?: string | null
-      cpf?: string | null
-      address?: Partial<CustomerForm> | null
-    }
-  } | null>(null)
+  const [customer, setCustomer] = useState<CheckoutCustomer | null>(null)
 
   useEffect(() => {
     if (!bag.hydrated) return
@@ -199,25 +182,11 @@ const CheckoutContent = () => {
     setFormReady(true)
 
     // Check if customer is logged in to prefill profile & address
-    fetch("/api/auth/sessao")
-      .then((res) => res.json())
-      .then((data) => {
-        if (data.authenticated && data.customer) {
-          setCustomerSession(data)
-          setForm((prev) => ({
-            name: data.customer.name || prev.name,
-            email: data.customer.email || prev.email,
-            phone: data.customer.phone ? maskPhone(data.customer.phone) : prev.phone,
-            cpf: data.customer.cpf ? maskCpf(data.customer.cpf) : prev.cpf,
-            cep: data.customer.address?.cep ? maskCep(data.customer.address.cep) : prev.cep,
-            street: data.customer.address?.street || prev.street,
-            number: data.customer.address?.number || prev.number,
-            complement: data.customer.address?.complement || prev.complement,
-            neighborhood: data.customer.address?.neighborhood || prev.neighborhood,
-            city: data.customer.address?.city || prev.city,
-            state: data.customer.address?.state || prev.state,
-          }))
-        }
+    fetchCheckoutCustomer()
+      .then((found) => {
+        if (!found) return
+        setCustomer(found)
+        setForm((prev) => prefillForm(prev, found))
       })
       .catch(() => undefined)
     // Run once, after the bag is read from storage.
@@ -256,7 +225,7 @@ const CheckoutContent = () => {
 
     fetch(`/api/cep/${cep}`)
       .then(async (res) => {
-        const data = (await res.json()) as Partial<CustomerForm> & { error?: string }
+        const data = (await res.json()) as Partial<CheckoutForm> & { error?: string }
         if (!res.ok) {
           setCepError(data.error ?? "CEP não encontrado.")
           return
@@ -273,14 +242,14 @@ const CheckoutContent = () => {
   }, [form.cep, formReady, setCep])
 
   const update =
-    (key: keyof CustomerForm, mask?: (value: string) => string) =>
+    (key: keyof CheckoutForm, mask?: (value: string) => string) =>
     (event: React.ChangeEvent<HTMLInputElement>) => {
       const value = mask ? mask(event.target.value) : event.target.value
       setForm((prev) => ({ ...prev, [key]: value }))
       if (submitError) setSubmitError(null)
     }
 
-  const markTouched = (key: keyof CustomerForm) => {
+  const markTouched = (key: keyof CheckoutForm) => {
     setTouched((prev) => (prev[key] ? prev : { ...prev, [key]: true }))
   }
 
@@ -288,7 +257,7 @@ const CheckoutContent = () => {
   const formValid = Object.keys(fieldErrors).length === 0
   const firstErrorMessage = Object.values(fieldErrors)[0]
 
-  const getVisibleError = (key: keyof CustomerForm): string | undefined => {
+  const getVisibleError = (key: keyof CheckoutForm): string | undefined => {
     const error = fieldErrors[key]
     if (!error) return undefined
     if (attemptedSubmit || touched[key]) return error
@@ -357,7 +326,7 @@ const CheckoutContent = () => {
   const handlePay = async () => {
     setAttemptedSubmit(true)
 
-    const errorKeys = Object.keys(fieldErrors) as (keyof CustomerForm)[]
+    const errorKeys = Object.keys(fieldErrors) as (keyof CheckoutForm)[]
     if (errorKeys.length > 0) {
       const firstKey = errorKeys[0]
       const input = document.querySelector<HTMLInputElement>(`[name="${firstKey}"]`)
@@ -452,10 +421,10 @@ const CheckoutContent = () => {
           <h1 className="mt-3 text-2xl font-bold uppercase tracking-wide">
             Finalizar compra
           </h1>
-          {customerSession?.authenticated ? (
+          {customer ? (
             <div className="mt-4 flex items-center justify-between rounded-2xl border border-emerald-300 bg-emerald-50/80 px-4 py-3 text-xs text-emerald-950">
               <span>
-                Conectado como <strong>{customerSession.customer?.name || customerSession.customer?.email}</strong>
+                Conectado como <strong>{customer.name || customer.email}</strong>
               </span>
               <LocalizedClientLink
                 href="/conta"

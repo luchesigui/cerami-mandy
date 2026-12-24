@@ -2,6 +2,7 @@ import "server-only"
 
 import crypto from "node:crypto"
 import { cookies } from "next/headers"
+import { NextResponse } from "next/server"
 
 import { safeEqual } from "@lib/safe-equal"
 
@@ -15,12 +16,33 @@ export type CustomerSession = {
   exp: number
 }
 
+// No fallback: a session signed with any other value could not be trusted.
 function getAuthSecret(): string {
-  return (
-    process.env.AUTH_SECRET ||
-    process.env.SANITY_API_WRITE_TOKEN ||
-    "cerami-mandy-fallback-secret-at-least-32-chars-long"
-  )
+  const secret = process.env.AUTH_SECRET
+  if (!secret) throw new Error("AUTH_SECRET is not set")
+  return secret
+}
+
+let reportedMissingSecret = false
+
+// Checked on every page load, so it is logged once per instance.
+function hasAuthSecret(): boolean {
+  if (process.env.AUTH_SECRET) return true
+  if (!reportedMissingSecret) {
+    reportedMissingSecret = true
+    console.error("[auth] AUTH_SECRET is not set: nobody can log in")
+  }
+  return false
+}
+
+// For routes that would email a code or write a record before signing a session.
+export function authUnavailableResponse(): NextResponse | null {
+  return hasAuthSecret()
+    ? null
+    : NextResponse.json(
+        { error: "Não foi possível acessar sua conta agora. Tente novamente mais tarde." },
+        { status: 500 }
+      )
 }
 
 export function signSession(payload: Omit<CustomerSession, "exp">): string {
@@ -32,6 +54,7 @@ export function signSession(payload: Omit<CustomerSession, "exp">): string {
 }
 
 export function verifySession(token: string): CustomerSession | null {
+  if (!hasAuthSecret()) return null
   if (!token || !token.includes(".")) return null
   const [data, signature] = token.split(".")
   if (!data || !signature) return null
@@ -51,6 +74,7 @@ export function verifySession(token: string): CustomerSession | null {
 }
 
 export async function getSession(): Promise<CustomerSession | null> {
+  if (!hasAuthSecret()) return null
   try {
     const cookieStore = await cookies()
     const token = cookieStore.get(SESSION_COOKIE_NAME)?.value
