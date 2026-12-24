@@ -13,12 +13,6 @@
     "storefront:dev": "turbo dev --filter=@cerami/storefront",
     "studio:dev": "npm --prefix studio-cerami-mandy run dev"
   },
-  "pnpm": {
-    "overrides": {
-      "@types/react": "19.0.5",
-      "@types/react-dom": "19.0.5"
-    }
-  },
   "devDependencies": {
     "ajv": "^8.13.0",
     "eslint": "^9.39.4",
@@ -35,8 +29,5 @@
     "@eslint/eslintrc": {
       "ajv": "^6.12.4"
     }
-  },
-  "dependencies": {
-    "vercel": "^62.1.0"
   }
 }

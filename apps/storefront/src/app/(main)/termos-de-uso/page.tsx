@@ -1,8 +1,11 @@
 import { Metadata } from "next"
-import LocalizedClientLink from "@modules/common/components/localized-client-link"
+import Link from "next/link"
+
+import WhatsAppLink from "@modules/common/components/whatsapp-link"
 
 export const metadata: Metadata = {
-  title: "Termos de Uso | Cerami Mandy",
+  title: "Termos de Uso",
+  alternates: { canonical: "/termos-de-uso" },
   description: "Termos e condições de uso, compra e características das cerâmicas artesanais.",
 }
 
@@ -17,7 +20,7 @@ export default function TermsOfUsePage() {
           Termos de Uso
         </h1>
         <p className="text-xs text-[#13110C]/60">
-          Última atualização: Outubro de 2026
+          Atualizado em dezembro de 2026
         </p>
       </header>
 
@@ -50,17 +53,23 @@ export default function TermsOfUsePage() {
           2. Disponibilidade e Reserva Temporária
         </h2>
         <p className="text-sm leading-relaxed text-[#13110C]/80">
-          Por se tratarem de peças exclusivas, nosso estoque de cada peça é unitário (1 unidade).
+          A maioria das peças tem uma única unidade. Já as caixas surpresa
+          (blind boxes) podem ter várias. Cada peça é única e você só descobre
+          qual recebeu quando abre a caixa.
         </p>
         <ul className="list-disc space-y-2 pl-5 text-sm leading-relaxed text-[#13110C]/80">
           <li>
-            Colocar uma peça na sacola <strong>não</strong> garante sua reserva até que você avance para
-            a etapa de finalização e gere o link de pagamento.
+            Colocar a peça na sacola ainda não reserva a compra.
           </li>
           <li>
-            Ao clicar em finalizar e iniciar o pagamento, a peça fica reservada exclusivamente para você
-            pelo prazo de <strong>30 minutos</strong>. Se o pagamento não for confirmado nesse período,
-            a reserva expira automaticamente e a peça retorna à vitrine para outros compradores.
+            Ao gerar o link de pagamento, você reserva uma unidade por
+            <strong> 30 minutos</strong>. Durante a reserva, outras pessoas
+            precisam esperar para comprar esse item pelo site, mesmo que haja
+            mais unidades.
+          </li>
+          <li>
+            Durante as feirinhas, pausamos as compras pelo site. Para saber se
+            uma peça ainda está disponível, fale com a gente pelo <WhatsAppLink />.
           </li>
         </ul>
       </section>
@@ -109,12 +118,12 @@ export default function TermsOfUsePage() {
       </section>
 
       <div className="border-t border-[#13110C]/15 pt-6">
-        <LocalizedClientLink
+        <Link
           href="/"
           className="inline-block rounded-full bg-[#FCAB42] px-8 py-3 text-sm font-bold uppercase text-[#13110C]"
         >
           Voltar para a vitrine
-        </LocalizedClientLink>
+        </Link>
       </div>
     </article>
   )

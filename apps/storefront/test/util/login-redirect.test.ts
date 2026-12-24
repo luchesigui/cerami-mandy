@@ -36,6 +36,12 @@ describe("login page redirect", () => {
     vi.stubGlobal("fetch", async () => Response.json({ authenticated: true }))
   })
 
+  it("links back to the shop without requiring sign-in", () => {
+    vi.stubGlobal("fetch", async () => Response.json({ authenticated: false }))
+    navigation.query = ""
+    expect(renderToString(createElement(LoginPage))).toContain('href="/"')
+  })
+
   it("sends a signed-in customer to the requested path", async () => {
     await openLoginWhileSignedIn("/finalizar")
 

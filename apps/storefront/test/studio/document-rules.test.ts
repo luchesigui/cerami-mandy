@@ -37,9 +37,9 @@ const ACTIONS = ["publish", "duplicate", "delete", "discardChanges"].map(
 
 describe("Studio document rules", () => {
   it("offers creation only for the catalogue", () => {
-    const templates = ["product", "category", ...PRIVATE].map(
-      (schemaType) => ({ schemaType })
-    )
+    const templates = ["product", "category", ...PRIVATE].map((schemaType) => ({
+      schemaType,
+    }))
 
     expect(creatableTemplates(templates).map((t) => t.schemaType)).toEqual([
       "product",
@@ -47,11 +47,32 @@ describe("Studio document rules", () => {
     ])
   })
 
-  it.each(PRIVATE)("removes only duplicate from %s", (schemaType) => {
-    expect(
-      allowedActions(ACTIONS, { schemaType }).map((a) => a.action)
-    ).toEqual(["publish", "delete", "discardChanges"])
+  it("displays the fair switch as read-only", async () => {
+    const schema: string =
+      "../../../../studio-cerami-mandy/schemaTypes/fairMode.ts"
+    const path = fileURLToPath(new URL(schema, import.meta.url))
+    const { fairMode } = await import(/* @vite-ignore */ path)
+    expect(fairMode.fields).toContainEqual(
+      expect.objectContaining({ name: "active", readOnly: true })
+    )
   })
+
+  it("keeps an old fair draft or a deletion from overriding the store", () => {
+    expect(
+      allowedActions([...ACTIONS, { action: "unpublish" }], {
+        schemaType: "fairMode",
+      })
+    ).toEqual([])
+  })
+
+  it.each(PRIVATE.filter((type) => type !== "fairMode"))(
+    "removes only duplicate from %s",
+    (schemaType) => {
+      expect(
+        allowedActions(ACTIONS, { schemaType }).map((a) => a.action)
+      ).toEqual(["publish", "delete", "discardChanges"])
+    }
+  )
 
   it.each(["product", "category"])("keeps every action of %s", (schemaType) => {
     expect(allowedActions(ACTIONS, { schemaType })).toEqual(ACTIONS)

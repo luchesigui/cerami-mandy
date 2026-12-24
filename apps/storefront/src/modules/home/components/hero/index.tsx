@@ -5,6 +5,7 @@ const Hero = () => {
     <section className="w-full bg-[#FCAB42] px-6 pb-14 pt-12 text-center text-[#13110C]">
       <h1 className="sr-only">Cerami Mandy</h1>
       <Image
+        unoptimized
         src="/cerami/logo-mark.png"
         alt="Logotipo da Cerami Mandy: rosto ilustrado com lettering retrô"
         width={495}

@@ -35,21 +35,23 @@ their bag.
 - WhatsApp number for the modal: +55 19 99163-4022 (`wa.me/5519991634022`).
 - Amanda's Hermes (Bobby) controls fair mode via a secret-protected HTTP endpoint
   on the storefront, called with curl from a Hermes skill.
-- At fair end, pieces Amanda reports as sold are marked sold (`inventory: 0`,
-  `soldAt`) by the same endpoint call.
+- At fair end, the endpoint subtracts confirmed sales from inventory and sets
+  `soldAt`. Blind boxes may have units left.
 
 ## Data model (Sanity)
 
 - `fairMode` singleton document, `_id: "fairMode"`: `active: boolean`,
-  `startedAt`, `endedAt`. Read via `*[_id == "fairMode"][0]`; toggle with
-  `createIfNotExists` + `patch`. No deploy needed to switch.
+  `startedAt`, `endedAt`. Read the singleton directly. Its active revision is the
+  `fairId` used for guarded writes. The Studio shows this document read-only.
 - `fair-interest.<uuid>` documents (schema type `fairInterest`): `product`
   (reference to product), `email`, `createdAt`, `notifiedAt?`, `outcome?`
   (`"notified"` | `"sold"`). Hidden from public API by the dot in `_id`.
 
 ## Flow
 
-1. Activate: `POST /api/admin/modo-feirinha` `{ "action": "on" }` -> `fairMode.active = true`.
+1. Activate with `POST /api/admin/modo-feirinha` and `{ "action": "on" }`.
+   Record the returned `fairId`. Flag any open reservations and their order
+   numbers to Amanda. Each active reservation protects one unit.
 2. Customer clicks "Comprar": button fetches `GET /api/modo-feirinha` (no-store).
    - inactive -> `add(productId)` as today.
    - active -> opens modal: WhatsApp button (prefilled message with the piece
@@ -58,23 +60,25 @@ their bag.
 3. Interest POST validates email (`isValidEmail`), rate limits per IP, verifies
    the product exists and is still available, dedupes by lowercased email +
    product, creates `fair-interest.<uuid>` with `outcome` unset.
-4. Server-side safeguard: `createOrder` refuses (409) while fair mode is active,
-   so a stale bag cannot check out a piece taken to the fair.
-5. Deactivate: `POST /api/admin/modo-feirinha` `{ "action": "off", "soldProductIds": [...] }`:
-   - marks each sold id `inventory: 0`, `soldAt` (also patching the draft doc when
-     one exists, same as `markOrderPaid`);
-   - sets `fairMode.active = false`, `endedAt`;
-   - loads unnotified interests; for each interest whose product is still for
-     sale (inventory > 0, not reserved, status active) sends the "still available"
-     email with CTA `${baseUrl}/sacola?adicionar=<productId>` and sets
-     `notifiedAt` + `outcome: "notified"` on success; otherwise marks
-     `outcome: "sold"` (no email). Failed sends stay unnotified for a retry.
+4. Both checkout and the redirect to payment pause during the fair. Payment
+   confirmations for previously issued links still run normally.
+5. Close with `off`, the current `fairId` and `soldItems` as described in
+   [the operator guide](../skills/fair-mode/SKILL.md). The previous
+   `soldProductIds` format still deducts one unit per distinct ID.
+   - If any sale exceeds available units or references an unknown product,
+     HTTP 409 reports the conflicting products and order numbers. The whole
+     transaction is rejected. Review current stock before trying again.
+   - A successful close updates the published pieces, existing drafts and
+     fair mode atomically, checking all revisions. Repeating the close
+     retries notifications without deducting stock again.
+   - Available pieces trigger a bag link by email. Mark an interest sold only
+     at zero inventory. Reservations and failed sends remain pending.
 6. `/sacola?adicionar=<productId>` adds the piece to the bag client-side (once),
    then cleans the query param. Out-of-stock products still show as unavailable
    and block checkout via the existing `hasUnavailable` logic.
 7. Status/list action for the agent: `{ "action": "status" }` returns fair mode
-   state plus listed products (`_id`, `title`, `slug`, `price`, available,
-   reserved, inventory) so Bobby can ask Amanda which ones sold.
+   state, `fairId`, reservations and products with `id`, `title`, `slug`,
+   `price`, `available`, `reserved`, `inventory` and `fairStock` so Bobby can ask Amanda which ones sold.
 
 ## Files to touch
 

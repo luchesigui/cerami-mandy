@@ -4,8 +4,6 @@ import turbo from "../../../../turbo.json"
 const serviceVariables = [
   ...turbo.globalEnv,
   ...turbo.globalPassThroughEnv,
-  "FAIR_MODE_SECRET",
-  "NEXT_PUBLIC_WHATSAPP_NUMBER",
   ...Object.keys(process.env).filter((key) =>
     key.startsWith("SHIPPING_SENDER_")
   ),

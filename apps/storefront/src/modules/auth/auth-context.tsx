@@ -5,11 +5,13 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   useTransition,
 } from "react"
 import { usePathname, useRouter } from "next/navigation"
 
+import { CHECKOUT_RESET, discardCheckoutDraft, resetCheckout } from "@modules/bag/checkout-draft"
 import { clearPendingOrders } from "@modules/bag/pending-order"
 
 export type CustomerSession = {
@@ -29,6 +31,7 @@ const AuthContext = createContext<AuthContextValue | null>(null)
 
 export function notifyAuthChange() {
   if (typeof window !== "undefined") {
+    resetCheckout("account")
     window.dispatchEvent(new Event("cm:auth-change"))
   }
 }
@@ -41,24 +44,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter()
   const [, startTransition] = useTransition()
 
+  const request = useRef(0)
+  const identity = useRef<string | null | undefined>(undefined)
   const fetchSession = useCallback(async () => {
+    const id = ++request.current
+    let next: CustomerSession | null = null
     try {
       const res = await fetch("/api/auth/sessao", { cache: "no-store" })
-      if (!res.ok) {
-        setAuthenticated(false)
-        setCustomer(null)
-        setLoaded(true)
-        return
+      if (res.ok) {
+        const data = await res.json()
+        if (data.authenticated) next = data.customer ?? null
       }
-      const data = await res.json()
-      setAuthenticated(!!data.authenticated)
-      setCustomer(data.customer || null)
     } catch {
-      setAuthenticated(false)
-      setCustomer(null)
-    } finally {
-      setLoaded(true)
+      // Session unavailable. Do not retain a previous customer's details.
     }
+    if (request.current !== id) return
+    const email = next?.email ?? null
+    if (identity.current !== undefined && identity.current !== email) resetCheckout("account")
+    identity.current = email
+    setAuthenticated(!!next)
+    setCustomer(next)
+    setLoaded(true)
   }, [])
 
   useEffect(() => {
@@ -67,11 +73,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const handleAuthChange = () => {
+      setLoaded(false)
+      setAuthenticated(false)
+      setCustomer(null)
+      identity.current = undefined
       fetchSession()
     }
+    const storage = (event: StorageEvent) => {
+      if (event.key !== CHECKOUT_RESET && event.key !== null) return
+      if (!event.newValue?.startsWith("paid:")) handleAuthChange()
+    }
+    const restored = (event: PageTransitionEvent) => {
+      if (event.persisted) handleAuthChange()
+    }
     window.addEventListener("cm:auth-change", handleAuthChange)
+    window.addEventListener("storage", storage)
+    window.addEventListener("pageshow", restored)
+    window.addEventListener("focus", fetchSession)
     return () => {
       window.removeEventListener("cm:auth-change", handleAuthChange)
+      window.removeEventListener("storage", storage)
+      window.removeEventListener("pageshow", restored)
+      window.removeEventListener("focus", fetchSession)
     }
   }, [fetchSession])
 
@@ -80,6 +103,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [fetchSession])
 
   const logout = useCallback(async () => {
+    discardCheckoutDraft()
     clearPendingOrders()
     try {
       await fetch("/api/auth/sair", { method: "POST" })

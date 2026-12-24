@@ -2,7 +2,7 @@
 
 import { useEffect } from "react"
 import { useRouter } from "next/navigation"
-import LocalizedClientLink from "@modules/common/components/localized-client-link"
+import Link from "next/link"
 
 import { useBag } from "../bag-context"
 import BagItems from "../components/bag-items"
@@ -14,7 +14,7 @@ import { useBagProducts } from "../use-bag-products"
 
 const BagContent = ({ addProductId }: { addProductId?: string }) => {
   const router = useRouter()
-  const { count, hydrated, shipping, add, has, pending, buyIds } = useBag()
+  const { count, hydrated, shipping, add, has, pending, buyIds, checkoutVersion } = useBag()
   const { items, missing, subtotal, hasUnavailable, loading } = useBagProducts()
 
   useEffect(() => {
@@ -38,12 +38,12 @@ const BagContent = ({ addProductId }: { addProductId?: string }) => {
         <p className="mt-3 text-sm text-[#13110C]/70">
           Cada peça é única. Escolha a sua na vitrine.
         </p>
-        <LocalizedClientLink
+        <Link
           href="/"
           className="mt-8 rounded-full bg-[#FCAB42] px-10 py-3.5 text-base font-bold uppercase text-[#13110C]"
         >
           Ver peças
-        </LocalizedClientLink>
+        </Link>
       </div>
     )
   }
@@ -74,12 +74,12 @@ const BagContent = ({ addProductId }: { addProductId?: string }) => {
           >
             Continuar pagamento
           </a>
-          <LocalizedClientLink
+          <Link
             href={orderPath(onlyPending)}
             className="inline-block text-xs uppercase underline underline-offset-2"
           >
             Ver pedido
-          </LocalizedClientLink>
+          </Link>
         </aside>
       ) : (
         <aside className="h-fit space-y-8 rounded-3xl bg-[#FFF6E8] p-6">
@@ -89,15 +89,15 @@ const BagContent = ({ addProductId }: { addProductId?: string }) => {
               delas é no pedido em aberto.
             </p>
           )}
-          <ShippingCalculator />
+          <ShippingCalculator key={checkoutVersion} />
           <OrderSummary subtotal={subtotal} />
           {canCheckout ? (
-            <LocalizedClientLink
+            <Link
               href="/finalizar"
               className="block rounded-full bg-[#FCAB42] px-10 py-3.5 text-center text-base font-bold uppercase"
             >
               Finalizar compra
-            </LocalizedClientLink>
+            </Link>
           ) : (
             <div>
               <button

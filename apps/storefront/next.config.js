@@ -28,17 +28,17 @@ const nextConfig = {
     },
   },
   images: {
-    unoptimized: true,
-    remotePatterns: [
-      {
-        protocol: "https",
-        hostname: "cdn.sanity.io",
-      },
-    ],
+    // The widest gallery slide is 800px. Bag thumbnails are 80px.
+    deviceSizes: [320, 384, 480, 640, 768, 960, 1080, 1200, 1440, 1600],
+    imageSizes: [80, 160, 240],
   },
   async headers() {
     const isDev = process.env.NODE_ENV === "development"
     return [
+      ...["/api/:path*", "/conta", "/entrar"].map((source) => ({
+        source,
+        headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
+      })),
       {
         source: "/:path*",
         headers: [

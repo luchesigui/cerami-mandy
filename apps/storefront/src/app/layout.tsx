@@ -1,12 +1,13 @@
 import { SanityLive } from "@/sanity/live"
-import { getBaseURL } from "@lib/util/env"
+import { SHOP_ORIGIN } from "@lib/util/seo"
 import { AuthProvider } from "@modules/auth/auth-context"
 import { BagProvider } from "@modules/bag/bag-context"
 import { Metadata } from "next"
 import "styles/globals.css"
 
 export const metadata: Metadata = {
-  metadataBase: new URL(getBaseURL()),
+  metadataBase: new URL(SHOP_ORIGIN),
+  robots: process.env.VERCEL_ENV === "preview" ? { index: false } : undefined,
   title: {
     default: "Cerami Mandy | Peças de cerâmica com cara, alma e rostinho",
     template: "%s | Cerami Mandy",
@@ -16,7 +17,6 @@ export const metadata: Metadata = {
   openGraph: {
     type: "website",
     locale: "pt_BR",
-    url: getBaseURL(),
     siteName: "Cerami Mandy",
     title: "Cerami Mandy | Peças de cerâmica com cara, alma e rostinho",
     description:

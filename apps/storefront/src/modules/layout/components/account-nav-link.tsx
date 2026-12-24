@@ -1,6 +1,6 @@
 "use client"
 
-import LocalizedClientLink from "@modules/common/components/localized-client-link"
+import Link from "next/link"
 import { useAuth } from "@modules/auth/auth-context"
 
 export default function AccountNavLink({ className }: { className?: string }) {
@@ -9,14 +9,14 @@ export default function AccountNavLink({ className }: { className?: string }) {
   if (authenticated) {
     return (
       <>
-        <LocalizedClientLink
+        <Link
           href="/conta"
           className={className}
           data-testid="nav-account-link"
           title="Minha Conta"
         >
           Minha Conta
-        </LocalizedClientLink>
+        </Link>
         <button
           type="button"
           onClick={logout}
@@ -31,8 +31,8 @@ export default function AccountNavLink({ className }: { className?: string }) {
   }
 
   return (
-    <LocalizedClientLink href="/entrar" className={className} data-testid="nav-account-link">
+    <Link href="/entrar" className={className} data-testid="nav-account-link">
       Entrar
-    </LocalizedClientLink>
+    </Link>
   )
 }

@@ -7,7 +7,7 @@ import type { PublicOrder } from "@lib/orders"
 import { isLocalPickupId } from "@lib/shipping/types"
 import { useBag } from "@modules/bag/bag-context"
 import { browserStorage, followOrder } from "@modules/bag/pending-order"
-import LocalizedClientLink from "@modules/common/components/localized-client-link"
+import Link from "next/link"
 import { formatShippingPrice } from "@/sanity/format"
 
 import { initialPollState, pollOrder } from "../order-polling"
@@ -138,17 +138,28 @@ const OrderTemplate = ({ orderId, token }: Props) => {
       {order.status === "aguardando_pagamento" && (
         <section className="space-y-5 text-center">
           <h1 className="text-2xl font-bold">Sua peça está reservada</h1>
-          <p className="text-sm text-[#13110C]/70">
-            Conclua o pagamento em até <strong>{countdown}</strong>. Você pode pagar
-            com Pix ou cartão de crédito em até 12x, no ambiente seguro da
-            InfinitePay.
-          </p>
-          <a
-            href={payUrl}
-            className="inline-block rounded-full bg-[#FCAB42] px-10 py-3.5 text-base font-bold uppercase"
-          >
-            Ir para pagamento
-          </a>
+          {order.fairMode || order.fairMode === null ? (
+            <p className="text-sm text-[#13110C]/70">
+              {order.fairMode
+                ? "Os pagamentos pelo site estão pausados durante a feirinha."
+                : "O pagamento está temporariamente indisponível. Tente de novo em instantes."}{" "}
+              Sua reserva termina em <strong>{countdown}</strong>.
+            </p>
+          ) : (
+            <>
+              <p className="text-sm text-[#13110C]/70">
+                Conclua o pagamento em até <strong>{countdown}</strong>. Você pode pagar
+                com Pix ou cartão de crédito em até 12x, no ambiente seguro da
+                InfinitePay.
+              </p>
+              <a
+                href={payUrl}
+                className="inline-block rounded-full bg-[#FCAB42] px-10 py-3.5 text-base font-bold uppercase"
+              >
+                Ir para pagamento
+              </a>
+            </>
+          )}
           <p className="text-xs text-[#13110C]/60">
             Já pagou? Esta página atualiza sozinha quando o pagamento for confirmado.
           </p>
@@ -245,12 +256,12 @@ const OrderTemplate = ({ orderId, token }: Props) => {
             O pagamento não foi concluído a tempo e a peça foi liberada. Se ela ainda
             estiver disponível, é só tentar de novo.
           </p>
-          <LocalizedClientLink
+          <Link
             href="/sacola"
             className="inline-block rounded-full bg-[#FCAB42] px-10 py-3.5 text-base font-bold uppercase"
           >
             Voltar para a sacola
-          </LocalizedClientLink>
+          </Link>
         </section>
       )}
 

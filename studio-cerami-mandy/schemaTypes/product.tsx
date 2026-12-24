@@ -1,6 +1,7 @@
 import { defineArrayMember, defineField, defineType } from 'sanity'
 import { BasketIcon } from '@sanity/icons/Basket'
 import { OutOfStockMedia } from '../components/OutOfStockMedia'
+import { productInventory } from './productInventory'
 
 export const product = defineType({
   name: 'product',
@@ -230,13 +231,7 @@ export const product = defineType({
           return duplicates > 0 ? 'Já existe outra peça com este SKU' : true
         }),
     }),
-    defineField({
-      name: 'inventory',
-      title: 'Inventory Count',
-      type: 'number',
-      initialValue: 0,
-      validation: (rule) => rule.min(0).integer(),
-    }),
+    defineField(productInventory),
     defineField({
       name: 'status',
       title: 'Status',

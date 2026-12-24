@@ -618,6 +618,30 @@ describe("missing data", () => {
     expect(alerts()).toHaveLength(1)
   }
 
+  it.each([
+    ["SHIPPING_SENDER_PHONE", "( ) -"],
+    ["SHIPPING_SENDER_DOCUMENT", "...-"],
+    ["SHIPPING_SENDER_EMAIL", ""],
+  ])("stops the label and alerts the shop about %s", async (field, value) => {
+    vi.stubEnv(field, value)
+    const missingEmail = field === "SHIPPING_SENDER_EMAIL"
+    if (missingEmail) vi.stubEnv("STORE_NOTIFICATION_EMAIL", "")
+
+    await shop.webhook()
+
+    if (missingEmail) {
+      // The store address is both the fallback sender and the alert recipient.
+      expect(shipping().labelAlertSentAt).toBeUndefined()
+      expect(stored().afterPayment).toBe("pendente")
+      vi.stubEnv("STORE_NOTIFICATION_EMAIL", STORE_EMAIL)
+      await finish()
+    }
+
+    expectNoPurchase(field)
+    expect(count(MELHOR_ENVIO.checkout)).toBe(0)
+    expect(alerts()[0].html).toContain(field)
+  })
+
   it("names the sender phone instead of inventing one", async () => {
     vi.stubEnv("SHIPPING_SENDER_PHONE", "")
     shop.net.on("https://sandbox.melhorenvio.com.br/api/v2/me", () => ({

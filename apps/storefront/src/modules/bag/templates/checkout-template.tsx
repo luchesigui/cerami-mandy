@@ -19,17 +19,16 @@ import {
   fetchCheckoutCustomer,
   prefillForm,
 } from "@modules/auth/checkout-prefill"
-import LocalizedClientLink from "@modules/common/components/localized-client-link"
+import Link from "next/link"
 
 import { useBag } from "../bag-context"
+import { checkoutEdits, discardCheckoutDraft, saveCheckoutDraft } from "../checkout-draft"
 import BagItems from "../components/bag-items"
 import OrderSummary from "../components/order-summary"
 import PendingOrders from "../components/pending-orders"
 import ShippingCalculator from "../components/shipping-calculator"
 import { findPendingOrder, localExpiry, payPath } from "../pending-order"
 import { useBagProducts } from "../use-bag-products"
-
-const STORAGE_KEY = "cerami-checkout"
 
 const EMPTY_FORM: CheckoutForm = {
   name: "",
@@ -43,15 +42,6 @@ const EMPTY_FORM: CheckoutForm = {
   neighborhood: "",
   city: "",
   state: "",
-}
-
-const readForm = (): CheckoutForm => {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY)
-    return raw ? { ...EMPTY_FORM, ...(JSON.parse(raw) as Partial<CheckoutForm>) } : EMPTY_FORM
-  } catch {
-    return EMPTY_FORM
-  }
 }
 
 type FormErrors = Partial<Record<keyof CheckoutForm, string>>
@@ -134,7 +124,7 @@ const Field = ({
     <span className="flex items-center justify-between">
       <span>{label}</span>
       {required && (
-        <span className="text-[10px] font-normal lowercase tracking-normal text-[#13110C]/50">
+        <span className="text-[10px] font-normal lowercase tracking-normal text-[#6b655b]">
           obrigatório
         </span>
       )}
@@ -168,7 +158,9 @@ const CheckoutContent = () => {
   const [form, setForm] = useState<CheckoutForm>(EMPTY_FORM)
   const [formReady, setFormReady] = useState(false)
   const [cepError, setCepError] = useState<string | null>(null)
-  const lastLookup = useRef("")
+  const owner = useRef<string | null>(null)
+  const edits = useRef<Partial<CheckoutForm>>({})
+  const active = useRef(false)
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [touched, setTouched] = useState<Partial<Record<keyof CheckoutForm, boolean>>>({})
@@ -177,39 +169,37 @@ const CheckoutContent = () => {
 
   useEffect(() => {
     if (!bag.hydrated) return
-    const stored = readForm()
-    setForm(stored.cep ? stored : { ...stored, cep: maskCep(bag.cep) })
+    active.current = true
+    let cancelled = false
+    setForm({ ...EMPTY_FORM, cep: maskCep(bag.cep) })
     setFormReady(true)
 
-    // Check if customer is logged in to prefill profile & address
+    // Only a confirmed guest or the same signed-in customer can resume edits.
     fetchCheckoutCustomer()
       .then((found) => {
-        if (!found) return
+        if (cancelled) return
+        const identity = found?.email ?? ""
+        const typed = edits.current
+        const fields = { ...checkoutEdits(identity), ...typed }
+        owner.current = identity
+        edits.current = fields
+        if (Object.keys(typed).length) saveCheckoutDraft(identity, fields)
         setCustomer(found)
-        setForm((prev) => prefillForm(prev, found))
+        setForm((prev) => {
+          const base = { ...prev, ...fields }
+          return found ? { ...prefillForm(base, found), ...fields } : base
+        })
       })
-      .catch(() => undefined)
-    // Run once, after the bag is read from storage.
+      .catch(() => {
+        if (!cancelled) discardCheckoutDraft()
+      })
+    return () => {
+      cancelled = true
+      active.current = false
+    }
+    // Read the bag CEP once. The form drives further quote updates.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bag.hydrated])
-
-  useEffect(() => {
-    if (!formReady) return
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(form))
-    } catch {
-      // Storage unavailable; the form still works for this visit.
-    }
-  }, [form, formReady])
-
-  // Coming back from the payment page may restore this page as it was left.
-  useEffect(() => {
-    const restored = (event: PageTransitionEvent) => {
-      if (event.persisted) setSubmitting(false)
-    }
-    window.addEventListener("pageshow", restored)
-    return () => window.removeEventListener("pageshow", restored)
-  }, [])
 
   // A valid CEP drives both the shipping quote and the address autofill.
   useEffect(() => {
@@ -219,13 +209,13 @@ const CheckoutContent = () => {
 
     setCep(cep)
 
-    if (lastLookup.current === cep) return
-    lastLookup.current = cep
+    let cancelled = false
     setCepError(null)
 
     fetch(`/api/cep/${cep}`)
       .then(async (res) => {
         const data = (await res.json()) as Partial<CheckoutForm> & { error?: string }
+        if (cancelled) return
         if (!res.ok) {
           setCepError(data.error ?? "CEP não encontrado.")
           return
@@ -238,13 +228,20 @@ const CheckoutContent = () => {
           state: data.state || prev.state,
         }))
       })
-      .catch(() => setCepError("Não foi possível consultar o CEP."))
+      .catch(() => {
+        if (!cancelled) setCepError("Não foi possível consultar o CEP.")
+      })
+    return () => {
+      cancelled = true
+    }
   }, [form.cep, formReady, setCep])
 
   const update =
     (key: keyof CheckoutForm, mask?: (value: string) => string) =>
     (event: React.ChangeEvent<HTMLInputElement>) => {
       const value = mask ? mask(event.target.value) : event.target.value
+      edits.current[key] = value
+      if (owner.current !== null) saveCheckoutDraft(owner.current, edits.current)
       setForm((prev) => ({ ...prev, [key]: value }))
       if (submitError) setSubmitError(null)
     }
@@ -284,12 +281,12 @@ const CheckoutContent = () => {
     return (
       <div className="flex flex-col items-center px-6 py-24 text-center text-[#13110C]">
         <h1 className="text-2xl font-bold">Sua sacola está vazia</h1>
-        <LocalizedClientLink
+        <Link
           href="/"
           className="mt-8 rounded-full bg-[#FCAB42] px-10 py-3.5 text-base font-bold uppercase"
         >
           Ver peças
-        </LocalizedClientLink>
+        </Link>
       </div>
     )
   }
@@ -313,12 +310,12 @@ const CheckoutContent = () => {
         >
           Continuar pagamento
         </a>
-        <LocalizedClientLink
+        <Link
           href="/sacola"
           className="mt-4 text-xs uppercase underline underline-offset-2"
         >
           Voltar para a sacola
-        </LocalizedClientLink>
+        </Link>
       </div>
     )
   }
@@ -375,6 +372,7 @@ const CheckoutContent = () => {
         expiresAt?: string
         error?: string
       }
+      if (!active.current) return
       if (!res.ok || !data.orderId || !data.accessToken) {
         setSubmitError(data.error ?? "Não foi possível finalizar o pedido.")
         // Availability or the quote changed; force a fresh quote.
@@ -412,12 +410,12 @@ const CheckoutContent = () => {
         noValidate
       >
         <div>
-          <LocalizedClientLink
+          <Link
             href="/sacola"
             className="text-xs uppercase underline underline-offset-2 text-[#13110C]/70"
           >
             Voltar para a sacola
-          </LocalizedClientLink>
+          </Link>
           <h1 className="mt-3 text-2xl font-bold uppercase tracking-wide">
             Finalizar compra
           </h1>
@@ -426,22 +424,22 @@ const CheckoutContent = () => {
               <span>
                 Conectado como <strong>{customer.name || customer.email}</strong>
               </span>
-              <LocalizedClientLink
+              <Link
                 href="/conta"
                 className="font-bold uppercase tracking-wide underline underline-offset-2"
               >
                 Minha Conta
-              </LocalizedClientLink>
+              </Link>
             </div>
           ) : (
             <div className="mt-4 flex flex-col gap-2 rounded-2xl border border-[#010204]/15 bg-[#FFF6E8] px-4 py-3 text-xs text-[#13110C] sm:flex-row sm:items-center sm:justify-between">
               <span>Já tem uma conta na Cerami Mandy?</span>
-              <LocalizedClientLink
+              <Link
                 href="/entrar?redirect=/finalizar"
-                className="font-bold uppercase tracking-wider underline underline-offset-2 text-[#13110C] hover:text-[#FCAB42]"
+                className="font-bold uppercase tracking-wider underline underline-offset-2 text-[#13110C] hover:text-[#A85A00]"
               >
                 Entrar com e-mail →
-              </LocalizedClientLink>
+              </Link>
             </div>
           )}
         </div>
@@ -657,7 +655,7 @@ const CheckoutContent = () => {
 const CheckoutTemplate = () => (
   <>
     <PendingOrders />
-    <CheckoutContent />
+    <CheckoutContent key={useBag().checkoutVersion} />
   </>
 )
 

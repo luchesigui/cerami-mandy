@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation"
 import { isValidEmail } from "@lib/br-documents"
 import { safeRedirect } from "@lib/util/safe-redirect"
 import { notifyAuthChange } from "@modules/auth/auth-context"
-import LocalizedClientLink from "@modules/common/components/localized-client-link"
+import Link from "next/link"
 
 function EyeIcon({ className = "h-4 w-4" }: { className?: string }) {
   return (
@@ -498,7 +498,7 @@ function LoginForm() {
               <button
                 type="submit"
                 disabled={loading}
-                className="mt-2 w-full rounded-full bg-[#FCAB42] py-3.5 text-sm font-bold uppercase tracking-wide text-[#13110C] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                className="mt-2 w-full rounded-full bg-[#FCAB42] py-3.5 text-sm font-bold uppercase tracking-wide text-[#13110C] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-75"
               >
                 {loading ? "Enviando código..." : "Continuar e validar e-mail"}
               </button>
@@ -538,7 +538,7 @@ function LoginForm() {
               <button
                 type="submit"
                 disabled={loading || signupCode.replace(/\D/g, "").length !== 6}
-                className="w-full rounded-full bg-[#FCAB42] py-3.5 text-sm font-bold uppercase tracking-wide text-[#13110C] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                className="w-full rounded-full bg-[#FCAB42] py-3.5 text-sm font-bold uppercase tracking-wide text-[#13110C] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-75"
               >
                 {loading ? "Ativando..." : "Validar e concluir cadastro"}
               </button>
@@ -548,7 +548,7 @@ function LoginForm() {
                   type="button"
                   disabled={resendCooldown > 0 || loading}
                   onClick={handleResendSignupCode}
-                  className="font-medium text-[#13110C]/70 underline underline-offset-2 hover:text-[#13110C] disabled:opacity-50"
+                  className="font-medium text-[#13110C]/70 underline underline-offset-2 hover:text-[#13110C] disabled:text-[#6b655b]"
                 >
                   {resendCooldown > 0
                     ? `Reenviar código em ${resendCooldown}s`
@@ -604,7 +604,7 @@ function LoginForm() {
             <button
               type="submit"
               disabled={loading}
-              className="w-full rounded-full bg-[#FCAB42] py-3.5 text-sm font-bold uppercase tracking-wide text-[#13110C] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+              className="w-full rounded-full bg-[#FCAB42] py-3.5 text-sm font-bold uppercase tracking-wide text-[#13110C] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-75"
             >
               {loading ? "Enviando..." : "Receber código de acesso"}
             </button>
@@ -657,7 +657,7 @@ function LoginForm() {
             <button
               type="submit"
               disabled={loading || code.replace(/\D/g, "").length !== 6}
-              className="w-full rounded-full bg-[#FCAB42] py-3.5 text-sm font-bold uppercase tracking-wide text-[#13110C] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+              className="w-full rounded-full bg-[#FCAB42] py-3.5 text-sm font-bold uppercase tracking-wide text-[#13110C] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-75"
             >
               {loading ? "Verificando..." : "Confirmar e entrar"}
             </button>
@@ -682,7 +682,7 @@ function LoginForm() {
                 type="button"
                 disabled={resendCooldown > 0 || loading}
                 onClick={() => handleSendCode()}
-                className="font-medium text-[#13110C]/70 underline underline-offset-2 hover:text-[#13110C] disabled:opacity-50"
+                className="font-medium text-[#13110C]/70 underline underline-offset-2 hover:text-[#13110C] disabled:text-[#6b655b]"
               >
                 {resendCooldown > 0
                   ? `Reenviar código em ${resendCooldown}s`
@@ -785,7 +785,7 @@ function LoginForm() {
             <button
               type="submit"
               disabled={loading || !password}
-              className="mt-2 w-full rounded-full bg-[#FCAB42] py-3.5 text-sm font-bold uppercase tracking-wide text-[#13110C] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+              className="mt-2 w-full rounded-full bg-[#FCAB42] py-3.5 text-sm font-bold uppercase tracking-wide text-[#13110C] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-75"
             >
               {loading ? "Entrando..." : "Entrar com senha"}
             </button>
@@ -810,12 +810,12 @@ function LoginForm() {
         )}
 
         <div className="mt-8 border-t border-[#13110C]/10 pt-6 text-center">
-          <LocalizedClientLink
+          <Link
             href="/"
             className="text-xs uppercase text-[#6b655b] underline underline-offset-2 hover:text-[#13110C]"
           >
             ← Voltar para a loja
-          </LocalizedClientLink>
+          </Link>
         </div>
       </div>
     </div>

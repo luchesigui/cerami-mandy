@@ -3,7 +3,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { createFakeFetch } from "../support/fake-fetch"
 import { createFakeSanity, type FakeSanity } from "../support/fake-sanity"
-import { customerDoc, FAKE_ADDRESS, FAKE_CUSTOMER } from "../support/fixtures"
+import {
+  customerDoc,
+  FAKE_ADDRESS,
+  FAKE_CUSTOMER,
+  orderDoc,
+} from "../support/fixtures"
 import { cookieJar, stubShopEnv } from "../support/mocks"
 
 const sanity = vi.hoisted(() => ({ client: undefined as unknown }))
@@ -111,6 +116,48 @@ describe("what the auth routes say about the customer", () => {
       ok: true,
       customer: { name: form.name, email: form.email },
     })
+  })
+})
+
+describe("account order history", () => {
+  const published = orderDoc({ status: "pago" })
+  const other = { ...FAKE_CUSTOMER, email: "outra@example.test" }
+  let orders: { number: string; status: string; email: string }[]
+
+  beforeEach(async () => {
+    fake.docs.set(customerDoc({ _id: "customer.other", ...other }))
+    fake.docs.set(
+      orderDoc({ _id: "order.other", number: "CM-1002", customer: other })
+    )
+    fake.docs.set(published)
+    fake.docs.set(orderDoc({ _id: `drafts.${published._id}`, status: "enviado" }))
+    fake.docs.set(
+      orderDoc({ _id: `versions.release.${published._id}`, status: "entregue" })
+    )
+
+    expect((await passwordLogin()).status).toBe(200)
+    const { GET } = await import("@/app/api/conta/route")
+    const response = await GET()
+    expect(response.status).toBe(200)
+    orders = (await response.json()).orders
+  })
+
+  it("returns the signed-in customer's order and no other customer's orders", () => {
+    expect(orders).toContainEqual(
+      expect.objectContaining({
+        id: published._id.replace(/^order\./, ""),
+        number: "CM-1001",
+        status: "pago",
+      })
+    )
+    for (const order of orders) {
+      expect(order.email).toBe(FAKE_CUSTOMER.email)
+      expect(order.number).not.toBe("CM-1002")
+    }
+  })
+
+  it("shows the published status only once despite a draft and a release version", () => {
+    expect(orders.map((order) => order.status)).toEqual(["pago"])
   })
 })
 

@@ -299,12 +299,12 @@ const ordinary: Record<string, { run: () => Promise<unknown>; has: string[] }> =
       run: () =>
         email.sendFairPieceAvailableEmail(
           "cliente@example.test",
-          { id: "piece-1", title: "Copo de teste", slug: "copo" },
+          { id: "product.a b", title: "Copo de teste", slug: "copo" },
           `${BASE_URL}/`
         ),
       has: [
         "<strong>Copo de teste</strong>",
-        `href="${BASE_URL}/sacola?adicionar=piece-1"`,
+        `href="${BASE_URL}/sacola?adicionar=product.a%20b"`,
       ],
     },
     sendAuthCodeEmail: {

@@ -40,9 +40,7 @@ beforeEach(() => {
 })
 
 const signIn = async (email: string) => {
-  const { signSession, SESSION_COOKIE_NAME } = await import(
-    "@lib/auth/session"
-  )
+  const { signSession, SESSION_COOKIE_NAME } = await import("@lib/auth/session")
   cookieJar.set(SESSION_COOKIE_NAME, {
     name: SESSION_COOKIE_NAME,
     value: signSession({ customerId: "customer.test", email }),
@@ -100,6 +98,29 @@ describe("returning to the payment", () => {
       expect((await pay(token)).status).toBe(404)
     }
   )
+
+  it("pauses an existing payment during the fair and resumes it only before expiry", async () => {
+    await open()
+    shop.fake.docs.set({ _id: "fairMode", _type: "fairMode", active: true })
+    expect(await pay(TOKEN)).toEqual({
+      status: 303,
+      to: `${ORDER_PAGE}?t=${TOKEN}`,
+    })
+    expect((await shop.returnPage({})).body).toMatchObject({ fairMode: true })
+    shop.fake.docs.update("fairMode", { active: false })
+    expect(await pay(TOKEN)).toEqual({ status: 303, to: CHECKOUT })
+    expect((await shop.returnPage({})).body.fairMode).toBeFalsy()
+  })
+
+  it("never hands out a payment link if the fair document is malformed", async () => {
+    await open()
+    shop.fake.docs.set({ _id: "fairMode", _type: "fairMode", active: "false" })
+    expect(await pay(TOKEN)).toEqual({ status: 503, to: null })
+    expect(await shop.returnPage({})).toMatchObject({
+      status: 200,
+      body: { status: "aguardando_pagamento", number: "CM-1001", fairMode: null },
+    })
+  })
 
   it("lets the token through without a session", async () => {
     await open()

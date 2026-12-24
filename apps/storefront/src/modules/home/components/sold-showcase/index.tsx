@@ -1,6 +1,6 @@
 import { sanityFetch } from "@/sanity/live"
 import { SOLD_PRODUCTS_QUERY } from "@/sanity/queries"
-import LocalizedClientLink from "@modules/common/components/localized-client-link"
+import Link from "next/link"
 import ProductCard from "@modules/home/components/cerami-catalogue/product-card"
 
 const SoldShowcase = async () => {
@@ -25,12 +25,12 @@ const SoldShowcase = async () => {
         ))}
       </ul>
       <div className="mt-12 flex justify-center">
-        <LocalizedClientLink
+        <Link
           href="/vendidas"
           className="rounded-full bg-[#FCAB42] px-9 py-4 text-sm font-bold uppercase tracking-wide text-[#13110C] transition-colors hover:bg-white"
         >
           Ver todas
-        </LocalizedClientLink>
+        </Link>
       </div>
     </section>
   )

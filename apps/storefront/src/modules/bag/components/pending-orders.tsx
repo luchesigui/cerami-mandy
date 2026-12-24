@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react"
 
-import LocalizedClientLink from "@modules/common/components/localized-client-link"
+import Link from "next/link"
 
 import { useBag } from "../bag-context"
 import {
@@ -73,12 +73,12 @@ const PendingOrderCard = ({ order }: { order: PendingOrder }) => {
         >
           Continuar pagamento
         </a>
-        <LocalizedClientLink
+        <Link
           href={orderPath(order)}
           className="text-xs uppercase underline underline-offset-2"
         >
           Ver pedido
-        </LocalizedClientLink>
+        </Link>
       </div>
     </section>
   )

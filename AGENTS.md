@@ -10,7 +10,8 @@ npm is the package manager. Scripts live in each `package.json`.
 
 ## How the shop works
 
-- **Every piece is unique** (`inventory` 0 or 1). "Can be bought" is one GROQ fragment, `AVAILABLE` in `apps/storefront/src/sanity/queries.ts`; change availability there and nowhere else.
+- **Inventory.** Most pieces have one unit. Blind boxes can have several. One active online reservation holds one unit and pauses other online checkouts for that product until payment or expiry. Use the `AVAILABLE` GROQ fragment in `apps/storefront/src/sanity/queries.ts` for all online availability checks.
+- **Fair mode.** The Studio switch is read-only. Use `skills/fair-mode/SKILL.md`. Check open reservations before offering pieces in person. Closing a fair deducts the quantities sold in one transaction, protects held units and reports any conflicts. Retry pending notifications after reservations expire.
 - **The server is the source of truth.** Routes in `src/app/api` read prices, availability and packaging measurements from Sanity and re-quote shipping; values sent by the browser are hints. Business rules live in `src/lib/orders`, `src/lib/payments` and `src/lib/shipping`; route handlers stay thin.
 - **Orders are private documents** with `_id` `order.<uuid>`. Ids containing a dot are hidden from the public Sanity API, which is what keeps customer data (CPF, address) private. Read and write orders only through `src/sanity/write-client.ts` (server-only token). The order number counter is the document `order.counter`.
 - **Checkout flow:** `createOrder` reserves the pieces for 30 min (transaction with `ifRevisionId`, which also writes `payment.expiresAt`) and creates an InfinitePay link. Customers reach the link only through `/api/pedidos/[id]/pagar`, which refuses once the reservation is over, because InfinitePay links never expire. An order opens with its access token or with the session of the customer who placed it (`canAccessOrder`).

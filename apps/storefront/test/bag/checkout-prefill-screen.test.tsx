@@ -104,17 +104,14 @@ beforeEach(async () => {
   window.localStorage.setItem("cerami-bag", JSON.stringify({ ids: ["piece-1"] }))
   calls.length = 0
 
-  // The browser talks to the real session and account routes; the CEP lookup
-  // answers with the saved address.
+  // Load both routes before rendering so a cold import cannot delay prefill.
+  const session = await import("@/app/api/auth/sessao/route")
+  const account = await import("@/app/api/conta/route")
   vi.stubGlobal("fetch", async (input: string) => {
     const url = String(input)
     calls.push(url)
-    if (url === "/api/auth/sessao") {
-      return (await import("@/app/api/auth/sessao/route")).GET()
-    }
-    if (url === "/api/conta") {
-      return (await import("@/app/api/conta/route")).GET()
-    }
+    if (url === "/api/auth/sessao") return session.GET()
+    if (url === "/api/conta") return account.GET()
     if (url === "/api/cep/20000000") {
       return Response.json({
         street: "Rua do CEP Digitado",
@@ -205,6 +202,7 @@ describe("the checkout form", () => {
     expect(values()).toEqual(EMPTY)
     expect(host.textContent).toContain("Já tem uma conta")
     expect(host.textContent).not.toContain("Conectado como")
+    expect(host.querySelector('a[href="/entrar?redirect=/finalizar"]')).not.toBeNull()
     expect(calls).toContain("/api/auth/sessao")
     expect(calls).not.toContain("/api/conta")
   })
@@ -217,59 +215,31 @@ describe("the checkout form", () => {
     expect(values()).toEqual(ACCOUNT_FORM)
     expect(host.textContent).toContain("Conectado como")
     expect(host.textContent).toContain(FAKE_CUSTOMER.name)
+    expect(host.querySelector('a[href="/conta"]')).not.toBeNull()
     expect(calls).toContain("/api/conta")
   })
 
-  it("keeps what the customer had already typed before logging in", async () => {
+  it("discards an earlier shopper's contact details and CEP before account prefill", async () => {
     window.localStorage.setItem(
       "cerami-checkout",
-      JSON.stringify({
-        ...EMPTY,
-        name: "Nome Digitado Antes",
-        phone: "(11) 95555-5555",
-        cep: "01001-000",
-        number: "99",
-      })
+      JSON.stringify({ ...EMPTY, name: "Outra Pessoa", phone: "(11) 95555-5555", cep: "20000-000", number: "99" })
     )
     await login()
 
     await mount()
 
-    expect(values()).toEqual({
-      ...ACCOUNT_FORM,
-      name: "Nome Digitado Antes",
-      phone: "(11) 95555-5555",
-      number: "99",
-    })
+    expect(values()).toEqual(ACCOUNT_FORM)
+    expect(window.localStorage.getItem("cerami-checkout")).toBeNull()
+    expect(window.sessionStorage.getItem("cerami-checkout")).toBeNull()
+    expect(calls).not.toContain("/api/cep/20000000")
   })
 
-  it("does not mix the saved address into a different address already typed", async () => {
-    window.localStorage.setItem(
-      "cerami-checkout",
-      JSON.stringify({ ...EMPTY, cep: "20000-000", street: "Outra Rua" })
-    )
-    await login()
-
-    await mount()
-
-    // The CEP lookup fills the address of the typed CEP, not the saved one.
-    expect(values()).toMatchObject({
-      name: FAKE_CUSTOMER.name,
-      email: FAKE_CUSTOMER.email,
-      cep: "20000-000",
-      street: "Rua do CEP Digitado",
-      number: "",
-      neighborhood: "Bairro Digitado",
-      city: "Rio de Janeiro",
-      state: "RJ",
-    })
-  })
-
-  it("stays empty for a visitor even when an earlier visit saved nothing", async () => {
-    window.localStorage.setItem("cerami-checkout", JSON.stringify(EMPTY))
+  it("does not disclose a former customer's details to a guest", async () => {
+    window.localStorage.setItem("cerami-checkout", JSON.stringify(ACCOUNT_FORM))
 
     await mount()
 
     expect(values()).toEqual(EMPTY)
+    expect(window.localStorage.getItem("cerami-checkout")).toBeNull()
   })
 })

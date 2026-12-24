@@ -1,10 +1,10 @@
 import Image from "next/image"
+import Link from "next/link"
 import { PortableText, type PortableTextComponents } from "next-sanity"
 
-import { formatPrice } from "@/sanity/format"
+import { formatPrice, formatProductPrice } from "@/sanity/format"
 import { urlFor } from "@/sanity/image"
 import AddToBagButton from "@modules/bag/components/add-to-bag-button"
-import LocalizedClientLink from "@modules/common/components/localized-client-link"
 
 import type {
   PRODUCT_BY_SLUG_QUERY_RESULT,
@@ -49,63 +49,42 @@ const descriptionComponents: PortableTextComponents = {
   },
 }
 
-const fallbackRelated: RELATED_PRODUCTS_QUERY_RESULT = [
-  {
-    _id: "demo-sim-1",
-    title: "Nome da Caneca",
-    slug: "nome-da-caneca",
-    price: 390,
-    badges: ["destaque", "novidade"],
-    inventory: 5,
-    reserved: false,
-    image: null,
-    hoverImage: null,
-  },
-  {
-    _id: "demo-sim-2",
-    title: "Nome da Caneca",
-    slug: "nome-da-caneca-2",
-    price: 390,
-    badges: ["novidade"],
-    inventory: 5,
-    reserved: false,
-    image: null,
-    hoverImage: null,
-  },
-  {
-    _id: "demo-sim-3",
-    title: "Nome da Caneca",
-    slug: "nome-da-caneca-3",
-    price: 390,
-    badges: ["novidade"],
-    inventory: 5,
-    reserved: false,
-    image: null,
-    hoverImage: null,
-  },
-]
-
 const ProductTemplate = ({ product, related }: Props) => {
-  const title = product.title ?? "Nome da Caneca"
+  const title = product.title?.trim() || "Peça"
   const soldOut = product.inventory === 0
-  const price = formatPrice(product.price)
-  const compareAtPrice = formatPrice(product.compareAtPrice)
+  const price = formatProductPrice(product)
+  const compareAtPrice =
+    (product.compareAtPrice ?? 0) > (product.price ?? 0)
+      ? formatPrice(product.compareAtPrice)
+      : null
+  const details = Object.entries({
+    Material: product.details?.material,
+    Dimensões: product.details?.dimensions,
+    Peso: product.details?.weight,
+    "Esmalte e acabamento": product.details?.glaze,
+    Cuidados: product.details?.careInstructions,
+  }).filter(([, value]) => value?.trim())
 
   const gallery = (product.images ?? [])
-    .filter((image) => image.asset)
+    .filter((image) => image.asset?._ref)
     .map((image) => ({
-      src: urlFor(image).width(1200).height(1500).fit("crop").auto("format").url(),
+      key: image._key,
+      src: urlFor(image)
+        .width(1200)
+        .height(1500)
+        .fit("crop")
+        .auto("format")
+        .url(),
       alt: image.alt ?? title,
     }))
-
-  const displayRelated = related && related.length ? related : fallbackRelated
 
   return (
     <div className="w-full bg-white">
       {/* Top Banner with Logo */}
       <div className="flex justify-center bg-[#FCAB42] px-6 py-4 sm:py-5">
-        <LocalizedClientLink href="/" aria-label="Cerami Mandy - início">
+        <Link href="/" aria-label="Cerami Mandy - início">
           <Image
+            unoptimized
             src="/cerami/logo-wordmark.png"
             alt="Cerami Mandy"
             width={248}
@@ -113,59 +92,65 @@ const ProductTemplate = ({ product, related }: Props) => {
             priority
             className="h-auto w-[160px] sm:w-[200px]"
           />
-        </LocalizedClientLink>
+        </Link>
       </div>
 
-      {/* Main PDP Grid: Gallery (Left) & Info (Right) */}
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_384px] xl:grid-cols-[minmax(0,1fr)_440px] 2xl:grid-cols-[minmax(0,1fr)_520px]">
-        <ProductGallery images={gallery} isUnavailable={soldOut} />
+      <div
+        className={
+          gallery.length
+            ? "grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_384px] xl:grid-cols-[minmax(0,1fr)_440px] 2xl:grid-cols-[minmax(0,1fr)_520px]"
+            : "mx-auto max-w-lg"
+        }
+      >
+        {gallery.length > 0 && (
+          <ProductGallery images={gallery} isUnavailable={soldOut} />
+        )}
 
         <div className="flex flex-col justify-between px-8 py-10 lg:px-12 lg:py-14 bg-white min-h-[440px]">
           <div>
-            <span className="text-xs font-bold uppercase tracking-wider text-[#FCAB42]">
-              Feito a mão
+            <span className="text-xs font-bold uppercase tracking-wider text-[#A85A00]">
+              Feito à mão
             </span>
             <h1 className="mt-2 text-2xl font-bold text-[#13110C] 2xl:text-3xl">
               {title}
             </h1>
-            {product.description?.length ? (
+            {product.description && product.plainDescription?.trim() && (
               <div className="mt-4 max-w-[380px] text-sm leading-relaxed text-[#13110C]">
                 <PortableText
                   value={product.description}
                   components={descriptionComponents}
                 />
               </div>
-            ) : (
-              <p className="mt-4 text-sm leading-relaxed text-[#13110C]">
-                Descrição da caneca
-              </p>
             )}
           </div>
 
           <div className="mt-12 lg:mt-24">
-            {!soldOut && price && (
+            {price && (
               <div className="mb-2">
                 <span className="text-2xl font-bold text-[#13110C] sm:text-3xl">
                   {price}
                 </span>
                 {compareAtPrice && (
-                  <span className="ml-3 text-base text-[#13110C]/50 line-through">
+                  <span className="ml-3 text-base text-[#6b655b] line-through">
                     {compareAtPrice}
                   </span>
                 )}
               </div>
             )}
-            <AddToBagButton
-              productId={product._id}
-              productTitle={title}
-              soldOut={soldOut}
-            reserved={!!product.reserved}
-          />
+            {soldOut || price ? (
+              <AddToBagButton
+                productId={product._id}
+                productTitle={title}
+                soldOut={soldOut}
+                reserved={!!product.reserved}
+              />
+            ) : (
+              <p className="font-bold text-[#13110C]">Indisponível</p>
+            )}
           </div>
         </div>
       </div>
 
-      {/* Informações Adicionais (textos fixos no template) */}
       <section className="border-t border-[#13110C]/10 bg-white px-6 py-12 lg:px-12 xl:px-16">
         <div className="mx-auto max-w-[1440px]">
           <h2 className="mb-5 text-sm font-bold uppercase tracking-wider text-[#13110C]">
@@ -183,22 +168,38 @@ const ProductTemplate = ({ product, related }: Props) => {
               <strong className="font-bold">Cuidados:</strong> Para conservar a peça, lave com água, sabão neutro e esponja macia, evitando o uso de produtos abrasivos. Pode ir na máquina de lavar e no microondas.
             </p>
           </div>
+          {details.length > 0 && (
+            <>
+              <h3 className="mb-4 mt-8 text-sm font-bold text-[#13110C]">
+                Detalhes desta peça
+              </h3>
+              <dl className="max-w-4xl space-y-4 text-sm leading-relaxed text-[#13110C]">
+                {details.map(([label, value]) => (
+                  <div key={label}>
+                    <dt className="font-bold">{label}</dt>
+                    <dd>{value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </>
+          )}
         </div>
       </section>
 
-      {/* Produtos Similares */}
-      <section className="bg-[#FFFDF9] px-6 py-16 sm:py-20 lg:px-12 xl:px-16">
-        <div className="mx-auto max-w-[1440px]">
-          <h2 className="mb-10 text-center text-xl font-bold uppercase tracking-widest text-[#13110C] sm:mb-14 sm:text-2xl">
-            PRODUTOS SIMILARES
-          </h2>
-          <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-            {displayRelated.map((item) => (
-              <ProductCard key={item._id} product={item} />
-            ))}
-          </ul>
-        </div>
-      </section>
+      {related.length > 0 && (
+        <section className="bg-[#FFFDF9] px-6 py-16 sm:py-20 lg:px-12 xl:px-16">
+          <div className="mx-auto max-w-[1440px]">
+            <h2 className="mb-10 text-center text-xl font-bold uppercase tracking-widest text-[#13110C] sm:mb-14 sm:text-2xl">
+              PRODUTOS SIMILARES
+            </h2>
+            <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+              {related.map((item) => (
+                <ProductCard key={item._id} product={item} />
+              ))}
+            </ul>
+          </div>
+        </section>
+      )}
     </div>
   )
 }

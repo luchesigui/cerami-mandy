@@ -11,6 +11,7 @@ export async function GET() {
       { headers: { "Cache-Control": "no-store" } },
     )
   } catch {
+    console.error("[fair-mode] status lookup failed")
     return NextResponse.json(
       { error: "Não foi possível consultar o modo feirinha." },
       { status: 500, headers: { "Cache-Control": "no-store" } },

@@ -16,6 +16,7 @@ import {
   MOCK_REFUSED_HINT,
   PaymentProviderError,
 } from "@lib/payments/infinitepay"
+import { getFairMode } from "@lib/fair-mode"
 import { safeEqual } from "@lib/safe-equal"
 import { getOrCreateCustomer } from "@lib/auth/customer"
 import {
@@ -36,7 +37,6 @@ import {
 } from "@lib/shipping/types"
 import {
   BAG_PRODUCTS_QUERY,
-  FAIR_MODE_QUERY,
   ORDER_BY_ID_QUERY,
   ORDER_BY_NUMBER_QUERY,
 } from "@/sanity/queries"
@@ -158,6 +158,15 @@ async function nextOrderNumber() {
   return `CM-${counter?.value ?? FIRST_ORDER_NUMBER}`
 }
 
+async function assertCheckoutOpen() {
+  if (await getFairMode()) {
+    throw new OrderError(
+      "Estamos em uma feirinha agora, por isso não é possível finalizar compras pelo site. Fale com a gente pelo WhatsApp.",
+      409
+    )
+  }
+}
+
 export async function createOrder(input: CheckoutInput) {
   if (isMockRefused()) {
     console.error(`[checkout] ${MOCK_REFUSED_HINT}`)
@@ -166,15 +175,7 @@ export async function createOrder(input: CheckoutInput) {
       503
     )
   }
-  const mode = await serverClient.fetch<{ active?: boolean } | null>(
-    FAIR_MODE_QUERY
-  )
-  if (mode?.active) {
-    throw new OrderError(
-      "Estamos em uma feirinha agora, por isso não é possível finalizar compras pelo site. Fale com a gente pelo WhatsApp.",
-      409
-    )
-  }
+  await assertCheckoutOpen()
   const products = await serverClient.fetch(BAG_PRODUCTS_QUERY, {
     ids: input.productIds,
   })
@@ -314,6 +315,9 @@ export async function createOrder(input: CheckoutInput) {
   }
 
   try {
+    // The fair may have started while we quoted shipping or reserved stock.
+    // Cancel the hold below before a payment link can be issued.
+    await assertCheckoutOpen()
     const baseUrl = getSiteUrl()
     const publicId = orderId.replace(/^order\./, "")
     const webhookSecret = process.env.INFINITEPAY_WEBHOOK_SECRET
@@ -353,6 +357,7 @@ export async function createOrder(input: CheckoutInput) {
           : undefined,
     })
 
+    await assertCheckoutOpen()
     await patchOrder(writeClient.transaction(), orderId, (patch) =>
       patch.set({ "payment.checkoutUrl": checkoutUrl })
     ).commit()
@@ -372,7 +377,9 @@ export async function createOrder(input: CheckoutInput) {
       )
     )
   } catch (err) {
-    console.error("[checkout] payment link failed:", (err as Error).message)
+    if (!(err instanceof OrderError)) {
+      console.error("[checkout] payment link failed:", (err as Error).name)
+    }
     // If this fails too, the daily job closes the order once it has expired.
     await closeOrder(orderId, "cancelado").catch((closeError) =>
       console.error("[checkout] order not cancelled:", closeError.message)
@@ -475,7 +482,10 @@ export function toPublicOrder(order: Order) {
   }
 }
 
-export type PublicOrder = ReturnType<typeof toPublicOrder>
+export type PublicOrder = ReturnType<typeof toPublicOrder> & {
+  // A failed status check pauses payment without hiding the order.
+  fairMode?: boolean | null
+}
 
 type ShippedNotice = {
   success: boolean

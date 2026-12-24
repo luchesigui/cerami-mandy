@@ -1,6 +1,7 @@
 import "server-only"
 
 import type { Order } from "@lib/orders/store"
+import { isLocalPickupId, LOCAL_PICKUP_OPTION } from "@lib/shipping/types"
 import { PROVIDER_TIMEOUT_MS } from "@lib/util/timeout"
 import { formatShippingPrice } from "@/sanity/format"
 import { html, type SafeHtml } from "./html"
@@ -70,7 +71,8 @@ async function sendEmail({
 export async function sendFairPieceAvailableEmail(
   to: string,
   product: { id: string; title: string; slug: string },
-  baseUrl: string
+  baseUrl: string,
+  idempotencyKey?: string
 ) {
   const url = `${baseUrl.replace(/\/$/, "")}/sacola?adicionar=${encodeURIComponent(
     product.id
@@ -113,6 +115,7 @@ export async function sendFairPieceAvailableEmail(
   `
   return sendEmail({
     to,
+    idempotencyKey,
     subject: `A peça "${product.title}" ainda está disponível · Cerami Mandy`,
     html: body,
   })
@@ -261,7 +264,7 @@ export async function sendOrderConfirmationEmail(
     publicId
   )}?t=${encodeURIComponent(order.accessToken ?? "")}`
   const firstName = order.customer?.name?.split(/\s+/)[0] || "Cliente"
-  const isPickup = order.shipping?.serviceId === -1
+  const isPickup = isLocalPickupId(order.shipping?.serviceId)
 
   const itemsHtml = (order.items ?? [])
     .map(
@@ -277,8 +280,21 @@ export async function sendOrderConfirmationEmail(
     `
     )
 
+  const shippingRow = isPickup
+    ? ""
+    : html`
+      <tr>
+        <td style="padding: 8px 0; color: #6b655b; font-size: 13px;">Frete (${
+          order.shipping?.company || "Entrega"
+        })</td>
+        <td style="padding: 8px 0; text-align: right; color: #13110C; font-size: 13px;">${formatShippingPrice(
+          order.shippingTotal ?? 0
+        )}</td>
+      </tr>
+    `
+
   const addressHtml = isPickup
-    ? html`<p style="margin: 0; color: #6b655b; font-size: 13px;"><strong>Retirada no local:</strong> Entraremos em contato por WhatsApp/e-mail para combinar.</p>`
+    ? html`<p style="margin: 0; color: #6b655b; font-size: 13px;">Vamos entrar em contato por WhatsApp ou e-mail para combinar a retirada.</p>`
     : order.address
     ? html`
       <p style="margin: 0; color: #6b655b; font-size: 13px;">
@@ -312,19 +328,16 @@ export async function sendOrderConfirmationEmail(
               Pagamento confirmado!
             </h1>
             <p style="margin: 0 0 24px 0; font-size: 15px; line-height: 1.6; color: #13110C;">
-              Olá, <strong>${firstName}</strong>! Recebemos a confirmação do seu pagamento e sua peça exclusiva será embalada com todo o cuidado para que chegue perfeita até você.
+              Olá, <strong>${firstName}</strong>! ${
+                isPickup
+                  ? "Vamos preparar seu pedido com todo o cuidado."
+                  : "Recebemos a confirmação do seu pagamento e sua peça exclusiva será embalada com todo o cuidado para que chegue perfeita até você."
+              }
             </p>
 
             <table border="0" cellpadding="0" cellspacing="0" width="100%" style="margin-bottom: 20px; border-top: 1px solid #010204;">
               ${itemsHtml}
-              <tr>
-                <td style="padding: 8px 0; color: #6b655b; font-size: 13px;">Frete (${
-                  order.shipping?.company || "Entrega"
-                })</td>
-                <td style="padding: 8px 0; text-align: right; color: #13110C; font-size: 13px;">${formatShippingPrice(
-                  order.shippingTotal ?? 0
-                )}</td>
-              </tr>
+              ${shippingRow}
               <tr>
                 <td style="padding: 12px 0; border-top: 1px solid #010204; font-size: 16px; font-weight: bold; color: #13110C;">Total</td>
                 <td style="padding: 12px 0; border-top: 1px solid #010204; text-align: right; font-size: 18px; font-weight: bold; color: #13110C;">${formatShippingPrice(
@@ -334,7 +347,9 @@ export async function sendOrderConfirmationEmail(
             </table>
 
             <div style="background-color: #FFF6E8; border-radius: 16px; padding: 16px 20px; margin-bottom: 28px;">
-              <p style="margin: 0 0 6px 0; font-size: 11px; font-weight: bold; text-transform: uppercase; letter-spacing: 1px; color: #13110C;">Destino da Entrega</p>
+              <p style="margin: 0 0 6px 0; font-size: 11px; font-weight: bold; text-transform: uppercase; letter-spacing: 1px; color: #13110C;">${
+                isPickup ? LOCAL_PICKUP_OPTION.name : "Destino da Entrega"
+              }</p>
               ${addressHtml}
             </div>
 
@@ -345,7 +360,9 @@ export async function sendOrderConfirmationEmail(
             </div>
 
             <p style="margin: 0; font-size: 12px; line-height: 1.5; color: #8a8275; text-align: center;">
-              Cada peça é única, moldada e esmaltada à mão.<br>Guarde este e-mail para acompanhar as atualizações de rastreamento.
+              Cada peça é única, moldada e esmaltada à mão.${
+                !isPickup && html`<br>Guarde este e-mail para acompanhar as atualizações de rastreamento.`
+              }
             </p>
           </td>
         </tr>

@@ -3,7 +3,7 @@ import { Metadata } from "next"
 import OrderTemplate from "@modules/orders/templates/order-template"
 
 export const metadata: Metadata = {
-  title: "Pedido | Cerami Mandy",
+  title: "Pedido",
   robots: { index: false, follow: false },
 }
 

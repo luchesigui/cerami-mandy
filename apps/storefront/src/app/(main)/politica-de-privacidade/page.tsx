@@ -1,9 +1,12 @@
 import { Metadata } from "next"
-import LocalizedClientLink from "@modules/common/components/localized-client-link"
+import Link from "next/link"
+
+import WhatsAppLink from "@modules/common/components/whatsapp-link"
 
 export const metadata: Metadata = {
-  title: "Política de Privacidade | Cerami Mandy",
-  description: "Como tratamos e protegemos seus dados pessoais de acordo com a LGPD.",
+  title: "Política de Privacidade",
+  alternates: { canonical: "/politica-de-privacidade" },
+  description: "Como usamos seus dados e como pedir uma cópia, corrigir informações ou excluir sua conta.",
 }
 
 export default function PrivacyPolicyPage() {
@@ -17,103 +20,120 @@ export default function PrivacyPolicyPage() {
           Política de Privacidade
         </h1>
         <p className="text-xs text-[#13110C]/60">
-          Última atualização: Outubro de 2026
+          Atualizado em dezembro de 2026
         </p>
       </header>
 
-      <section className="space-y-4 text-sm leading-relaxed text-[#13110C]/85">
+      <section className="space-y-3">
+        <h2 className="text-lg font-bold uppercase tracking-wider text-[#13110C]">
+          1. Quais dados usamos e para quê?
+        </h2>
+        <ul className="list-disc space-y-2 pl-5 text-sm leading-relaxed text-[#13110C]/80">
+          <li>
+            <strong>Conta.</strong> Usamos seu e-mail para identificar você e
+            enviar códigos de acesso. Se criar uma senha, guardamos uma versão
+            protegida para conferir o acesso. O cadastro facilita o preenchimento
+            da próxima compra e permite consultar seus pedidos.
+          </li>
+          <li>
+            <strong>Pedido.</strong> Usamos nome, CPF, telefone, e-mail e
+            endereço para registrar a compra, calcular o frete, enviar a peça
+            ou combinar a retirada. Também registramos os itens, o valor, a
+            confirmação do pagamento e, quando houver, o rastreamento.
+          </li>
+          <li>
+            <strong>Feirinha.</strong> Se quiser receber um aviso, guardamos
+            seu e-mail e a peça escolhida. Se ela ainda estiver disponível
+            quando a feira terminar, enviamos o aviso. Isso não reserva a peça.
+          </li>
+        </ul>
+      </section>
+
+      <section className="space-y-3 text-sm leading-relaxed text-[#13110C]/80">
+        <h2 className="text-lg font-bold uppercase tracking-wider text-[#13110C]">
+          2. O que fica no navegador?
+        </h2>
         <p>
-          A <strong>Cerami Mandy</strong> valoriza a privacidade e a segurança dos dados pessoais
-          de seus clientes. Esta política explica de forma clara como coletamos, usamos e protegemos
-          suas informações, em total conformidade com a <strong>Lei Geral de Proteção de Dados (LGPD - Lei nº 13.709/2018)</strong>.
+          Um cookie mantém sua sessão quando você entra na conta. O navegador
+          guarda os itens da sacola entre visitas e o link do pedido enquanto
+          a reserva estiver ativa, normalmente por 30 minutos. Se usar um
+          aparelho compartilhado, saia da conta ao terminar.
+        </p>
+        <p>
+          Ao finalizar a compra, os dados que você digita podem ficar em um
+          rascunho nessa aba por até 30 minutos após a última alteração.
+          O rascunho é apagado quando você sai da conta, troca de conta ou
+          o site recebe a confirmação do pagamento. Fechar a aba normalmente
+          também apaga o rascunho.
         </p>
       </section>
 
       <section className="space-y-3">
         <h2 className="text-lg font-bold uppercase tracking-wider text-[#13110C]">
-          1. Quais dados coletamos e para quê?
+          3. Quais serviços participam da compra?
         </h2>
-        <p className="text-sm leading-relaxed text-[#13110C]/80">
-          Para que você possa concluir uma compra de cerâmica artesanal em nossa loja, coletamos
-          apenas as informações estritamente necessárias:
-        </p>
         <ul className="list-disc space-y-2 pl-5 text-sm leading-relaxed text-[#13110C]/80">
           <li>
-            <strong>Nome completo e CPF:</strong> Exigidos para emissão de nota fiscal ou declaração
-            de conteúdo obrigatória para envio postal/transportadora e conferência fiscal.
+            A <strong>Vercel</strong> hospeda a loja e processa os acessos ao
+            site. O <strong>Sanity</strong> guarda cadastros, pedidos e
+            inscrições para os avisos da feirinha.
           </li>
           <li>
-            <strong>E-mail e Telefone (WhatsApp):</strong> Utilizados para enviar a confirmação do pedido,
-            link de acompanhamento, avisos de envio/rastreamento e contato direto caso haja qualquer dúvida sobre a entrega.
+            O <strong>Resend</strong> envia os e-mails da loja, incluindo
+            códigos de acesso, confirmações e avisos.
           </li>
           <li>
-            <strong>Endereço de entrega completo e CEP:</strong> Necessários para o cálculo preciso do frete
-            e para a entrega física da sua encomenda pelas transportadoras parceiras (Correios, Jadlog, etc.).
+            A <strong>InfinitePay</strong> recebe os dados do pedido, seu nome,
+            e-mail, telefone e dados do endereço para processar o pagamento por
+            Pix ou cartão. Você informa os dados do cartão diretamente à
+            InfinitePay. A loja não os armazena.
+          </li>
+          <li>
+            O <strong>ViaCEP</strong> consulta o endereço pelo CEP.
+            O <strong>Melhor Envio</strong> calcula o frete e gera etiquetas.
+            Para fazer a entrega, ele e as transportadoras recebem os dados
+            de identificação, contato e endereço do destinatário.
           </li>
         </ul>
       </section>
 
-      <section className="space-y-3">
+      <section className="space-y-3 text-sm leading-relaxed text-[#13110C]/80">
         <h2 className="text-lg font-bold uppercase tracking-wider text-[#13110C]">
-          2. Pagamentos e dados bancários
+          4. Seus direitos
         </h2>
-        <div className="rounded-3xl bg-[#FFF6E8] p-6 text-sm leading-relaxed text-[#13110C]/85">
-          <p>
-            <strong>A Cerami Mandy não armazena nem tem acesso aos dados do seu cartão de crédito.</strong>
-          </p>
-          <p className="mt-2">
-            Todo o processamento financeiro (Pix ou cartão) é realizado diretamente no ambiente seguro e
-            criptografado da <strong>InfinitePay (CloudWalk)</strong>, instituição de pagamento devidamente
-            autorizada pelo Banco Central do Brasil. A loja recebe apenas a confirmação de aprovação do pagamento.
-          </p>
-        </div>
+        <p>
+          Pela <a className="underline" href="https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13709.htm">Lei Geral de Proteção de Dados (LGPD)</a>,
+          você pode perguntar se usamos seus dados, pedir uma cópia, corrigir
+          informações e saber com quem as compartilhamos. Também pode retirar
+          seu consentimento e pedir o bloqueio ou a exclusão de dados nas
+          situações previstas em lei. Para fazer um pedido ou tirar dúvidas,
+          fale com a Cerami Mandy pelo <WhatsAppLink />.
+        </p>
       </section>
 
-      <section className="space-y-3">
+      <section className="space-y-3 text-sm leading-relaxed text-[#13110C]/80">
         <h2 className="text-lg font-bold uppercase tracking-wider text-[#13110C]">
-          3. Compartilhamento de dados com terceiros
+          5. Como excluir sua conta
         </h2>
-        <p className="text-sm leading-relaxed text-[#13110C]/80">
-          Seus dados são confidenciais e nunca serão vendidos, alugados ou comercializados com terceiros.
-          O compartilhamento ocorre exclusivamente com os parceiros necessários para a execução da compra:
+        <p>
+          Mande uma mensagem pelo <WhatsAppLink /> pedindo a exclusão da conta
+          e informe o e-mail do cadastro. A equipe analisa o pedido e pode
+          precisar confirmar sua identidade. Nunca envie sua senha nem códigos
+          de acesso.
         </p>
-        <ul className="list-disc space-y-2 pl-5 text-sm leading-relaxed text-[#13110C]/80">
-          <li>
-            <strong>InfinitePay:</strong> Para viabilizar a transação de pagamento segura.
-          </li>
-          <li>
-            <strong>Melhor Envio e Transportadoras:</strong> Apenas os dados de entrega (nome, CPF, telefone
-            e endereço) para cotação, geração da etiqueta de envio e transporte seguro até sua residência.
-          </li>
-          <li>
-            <strong>Sanity CMS:</strong> Nossa base de dados segura e privada onde os pedidos são registrados
-            sob identificadores protegidos e sem acesso público.
-          </li>
-        </ul>
-      </section>
-
-      <section className="space-y-3">
-        <h2 className="text-lg font-bold uppercase tracking-wider text-[#13110C]">
-          4. Seus direitos como titular (LGPD)
-        </h2>
-        <p className="text-sm leading-relaxed text-[#13110C]/80">
-          Você tem o direito de confirmar a existência de tratamento, acessar seus dados, solicitar a correção
-          de informações incompletas ou inexatas e solicitar a eliminação dos seus dados após o cumprimento das
-          obrigações legais e prazos fiscais de guarda.
-        </p>
-        <p className="text-sm leading-relaxed text-[#13110C]/80">
-          Para exercer qualquer direito ou tirar dúvidas sobre sua privacidade, entre em contato conosco
-          pelo e-mail disponibilizado no rodapé do site.
+        <p>
+          Mesmo depois de excluir a conta, podemos precisar guardar alguns
+          registros de compras para cumprir obrigações legais ou fiscais.
         </p>
       </section>
 
       <div className="border-t border-[#13110C]/15 pt-6">
-        <LocalizedClientLink
+        <Link
           href="/"
           className="inline-block rounded-full bg-[#FCAB42] px-8 py-3 text-sm font-bold uppercase text-[#13110C]"
         >
           Voltar para a vitrine
-        </LocalizedClientLink>
+        </Link>
       </div>
     </article>
   )

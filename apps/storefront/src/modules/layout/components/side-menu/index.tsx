@@ -1,7 +1,7 @@
 "use client"
 
 import { Popover, PopoverPanel, Transition } from "@headlessui/react"
-import LocalizedClientLink from "@modules/common/components/localized-client-link"
+import Link from "next/link"
 import { Fragment } from "react"
 import { useAuth } from "@modules/auth/auth-context"
 
@@ -73,28 +73,28 @@ const SideMenu = () => {
                       <ul className="flex flex-col divide-y divide-[#010204] border-b border-[#010204]">
                         {BASE_MENU_ITEMS.map(({ name, href }) => (
                           <li key={name}>
-                            <LocalizedClientLink
+                            <Link
                               href={href}
                               className="block px-6 py-4 text-lg font-bold uppercase tracking-wider text-[#010204] hover:bg-[#FFCB98]/30 transition-colors"
                               onClick={close}
                               data-testid={`${name.toLowerCase()}-link`}
                             >
                               {name}
-                            </LocalizedClientLink>
+                            </Link>
                           </li>
                         ))}
 
                         {authenticated ? (
                           <>
                             <li>
-                              <LocalizedClientLink
+                              <Link
                                 href="/conta"
                                 className="block px-6 py-4 text-lg font-bold uppercase tracking-wider text-[#010204] hover:bg-[#FFCB98]/30 transition-colors"
                                 onClick={close}
                                 data-testid="conta-link"
                               >
                                 Minha Conta
-                              </LocalizedClientLink>
+                              </Link>
                             </li>
                             <li>
                               <button
@@ -112,14 +112,14 @@ const SideMenu = () => {
                           </>
                         ) : (
                           <li>
-                            <LocalizedClientLink
+                            <Link
                               href="/entrar"
                               className="block px-6 py-4 text-lg font-bold uppercase tracking-wider text-[#010204] hover:bg-[#FFCB98]/30 transition-colors"
                               onClick={close}
                               data-testid="entrar-link"
                             >
                               Entrar
-                            </LocalizedClientLink>
+                            </Link>
                           </li>
                         )}
                       </ul>

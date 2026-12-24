@@ -1,12 +1,8 @@
 import { NextRequest, NextResponse } from "next/server"
 
 import { getSession } from "@lib/auth/session"
-import {
-  canAccessOrder,
-  canPay,
-  getOrder,
-  hasOrderAccess,
-} from "@lib/orders"
+import { getFairMode } from "@lib/fair-mode"
+import { canAccessOrder, canPay, getOrder, hasOrderAccess } from "@lib/orders"
 
 const UUID = /^[0-9a-f-]{36}$/
 
@@ -22,14 +18,26 @@ export async function GET(
   const order = UUID.test(id) ? await getOrder(`order.${id}`) : null
 
   if (!order || !canAccessOrder(order, token, await getSession())) {
-    return NextResponse.json({ error: "Pedido não encontrado." }, { status: 404 })
+    return NextResponse.json(
+      { error: "Pedido não encontrado." },
+      { status: 404 }
+    )
   }
 
   if (canPay(order) && order.payment?.checkoutUrl) {
-    return NextResponse.redirect(order.payment.checkoutUrl, 303)
+    try {
+      if (!(await getFairMode()))
+        return NextResponse.redirect(order.payment.checkoutUrl, 303)
+    } catch {
+      console.error("[orders] unable to check fair status before payment")
+      return NextResponse.json(
+        { error: "Não foi possível iniciar o pagamento." },
+        { status: 503 }
+      )
+    }
   }
 
-  // Expired or already paid: back to the order page, which explains the state.
+  // The order page explains expiry, payment or a pause during a fair.
   const orderPage = /^\/pedido\/[0-9a-f-]{36}$/.test(back)
     ? back
     : `/pedido/${id}`

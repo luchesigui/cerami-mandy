@@ -5,7 +5,8 @@ import { ALL_SOLD_PRODUCTS_QUERY } from "@/sanity/queries"
 import ProductCard from "@modules/home/components/cerami-catalogue/product-card"
 
 export const metadata: Metadata = {
-  title: "Vendidas | Cerami Mandy",
+  title: "Vendidas",
+  alternates: { canonical: "/vendidas" },
   description: "Canequinhas que já encontraram seu par.",
 }
 

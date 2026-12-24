@@ -7,10 +7,43 @@ const RESERVED = `defined(reservedUntil) && dateTime(reservedUntil) > dateTime(n
 // Single source of truth for "can be bought right now".
 const AVAILABLE = `${LISTED} && !(${RESERVED})`
 
-export const FAIR_MODE_QUERY = defineQuery(`*[_id == "fairMode"][0]{active}`)
-export const FAIR_INTERESTS_QUERY = defineQuery(
-  `*[_type == "fairInterest" && !defined(notifiedAt) && !defined(outcome)]{_id,email,"productId":product._ref,"title":product->title,"slug":product->slug.current,"status":product->status,"inventory":product->inventory,"reserved":defined(product->reservedUntil) && dateTime(product->reservedUntil) > dateTime(now())}`,
-)
+// Fair administration reads orders and drafts with the raw perspective.
+const PUBLISHED = `!(_id in path("drafts.**")) && !(_id in path("versions.**"))`
+const PENDING_INTEREST = `_type == "fairInterest" && ${PUBLISHED} && !defined(notifiedAt) && !defined(outcome)`
+
+export const FAIR_PRODUCTS_QUERY = defineQuery(`
+  *[_type == "product" && ${PUBLISHED} &&
+    ((status == "active" && defined(slug.current)) || (${RESERVED}))] {
+    "id": _id, title, "slug": slug.current, price, inventory,
+    "available": ${AVAILABLE}, "reserved": ${RESERVED}, reservedUntil,
+    "orderNumber": *[_type == "order" && _id == ^.reservedBy][0].number
+  }
+`)
+
+export const FAIR_STOCK_QUERY = defineQuery(`
+  *[_type == "product" && _id in $ids] {
+    _id, _rev, inventory, reservedBy, reservedUntil, "reserved": ${RESERVED},
+    "orderNumbers": *[_type == "order" && ${PUBLISHED} && (
+      (_id == ^.reservedBy && dateTime(^.reservedUntil) > dateTime(now())) ||
+      (^._id in items[].product._ref && dateTime(payment.paidAt) >= dateTime($startedAt))
+    )].number
+  }
+`)
+
+export const FAIR_PRODUCT_QUERY = defineQuery(`
+  *[_type == "product" && _id == $id][0]{"available": ${AVAILABLE}}
+`)
+
+export const FAIR_INTEREST_EXISTS_QUERY = defineQuery(`
+  count(*[${PENDING_INTEREST} && lower(email) == $email && product._ref == $productId]) > 0
+`)
+
+export const FAIR_INTERESTS_QUERY = defineQuery(`
+  *[${PENDING_INTEREST}] {
+    _id, email,
+    product->{_id, title, "slug": slug.current, inventory, "available": ${AVAILABLE}}
+  }
+`)
 
 export const AVAILABLE_PRODUCTS_QUERY = defineQuery(`
   *[_type == "product" && defined(slug.current) && ${LISTED}] | order(_createdAt desc) {
@@ -54,8 +87,14 @@ export const ALL_SOLD_PRODUCTS_QUERY = defineQuery(`
   }
 `)
 
+const PUBLIC_PRODUCT = `_type == "product" && ${PUBLISHED} && status == "active"`
+
+export const SITEMAP_SLUGS_QUERY = defineQuery(`
+  *[${PUBLIC_PRODUCT} && defined(slug.current)] | order(slug.current asc) { "slug": slug.current, _updatedAt }
+`)
+
 export const PRODUCT_BY_SLUG_QUERY = defineQuery(`
-  *[_type == "product" && status == "active" && slug.current == $slug][0] {
+  *[${PUBLIC_PRODUCT} && slug.current == $slug][0] {
     _id,
     title,
     "slug": slug.current,
@@ -68,6 +107,7 @@ export const PRODUCT_BY_SLUG_QUERY = defineQuery(`
     "plainDescription": pt::text(description),
     details,
     inventory,
+    "available": ${AVAILABLE},
     "reserved": ${RESERVED}
   }
 `)
@@ -133,7 +173,8 @@ export const ORDER_BY_NUMBER_QUERY = defineQuery(`
 `)
 
 export const ORDERS_BY_CUSTOMER_EMAIL_QUERY = defineQuery(`
-  *[_type == "order" && lower(customer.email) == lower($email)] | order(createdAt desc) {
+  *[_type == "order" && !(_id in path("drafts.**")) && !(_id in path("versions.**"))
+    && lower(customer.email) == lower($email)] | order(createdAt desc) {
     ${ORDER_FIELDS}
   }
 `)

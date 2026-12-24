@@ -1,31 +1,30 @@
 import { describe, expect, it } from "vitest"
-
-import {
-  buildFairBagUrl,
-  isFairProductAvailable,
-  normalizeInterestEmail,
-} from "@lib/fair-mode"
+import { normalizeInterestEmail } from "@lib/fair-mode"
+import { FAIR_PRODUCT_QUERY } from "@/sanity/queries"
+import { createFakeSanity } from "../support/fake-sanity"
+import { productDoc } from "../support/fixtures"
+import { minutesFromNow } from "../support/shop"
 
 describe("fair mode helpers", () => {
-  it("trim and lowercase the email of an interest", () => {
+  it("trims and lowercases the email of an interest", () => {
     expect(normalizeInterestEmail("  Test+Shop@Example.COM ")).toBe(
       "test+shop@example.com"
     )
   })
 
-  it("encode the piece id in the bag link", () => {
-    expect(buildFairBagUrl("product.a b")).toBe(
-      "/sacola?adicionar=product.a%20b"
-    )
-  })
-
   it.each([
-    [{ status: "active", inventory: 1, reserved: false }, true],
-    [{ status: "active", inventory: 1, reserved: true }, false],
-    [{ status: "draft", inventory: 1, reserved: false }, false],
-    [{ status: "active", inventory: 0, reserved: false }, false],
-    [{ status: "active" }, false],
-  ])("say whether %o is available: %s", (piece, available) => {
-    expect(isFairProductAvailable(piece)).toBe(available)
+    [{ status: "active", inventory: 1 }, true],
+    [{ reservedUntil: minutesFromNow(10) }, false],
+    [{ reservedUntil: minutesFromNow(-10) }, true],
+    [{ status: "draft" }, false],
+    [{ inventory: 0 }, false],
+    [{ inventory: undefined }, false],
+  ])("checks interest availability for %o", async (piece, available) => {
+    const fake = createFakeSanity([productDoc(piece)])
+    const product = await fake.client.fetch<{ available: boolean | null }>(
+      FAIR_PRODUCT_QUERY,
+      { id: "piece-1" }
+    )
+    expect(product.available === true).toBe(available)
   })
 })

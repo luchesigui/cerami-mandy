@@ -3,6 +3,8 @@
 import { Dialog, DialogPanel, DialogTitle } from "@headlessui/react"
 import { useState } from "react"
 
+import { whatsappUrl } from "@lib/util/whatsapp"
+
 type Props = {
   open: boolean
   onClose: () => void
@@ -20,10 +22,7 @@ export default function FairModeModal({
   const [loading, setLoading] = useState(false)
   const [message, setMessage] = useState("")
   const [succeeded, setSucceeded] = useState(false)
-  const number = (
-    process.env.NEXT_PUBLIC_WHATSAPP_NUMBER || "5519991634022"
-  ).replace(/\D/g, "")
-  const whatsapp = `https://wa.me/${number}?text=${encodeURIComponent(
+  const whatsapp = `${whatsappUrl()}?text=${encodeURIComponent(
     `Olá! Tenho interesse na peça ${productTitle}. Ela ainda está disponível?`,
   )}`
 
@@ -109,7 +108,7 @@ export default function FairModeModal({
             <button
               type="submit"
               disabled={loading}
-              className="mt-3 w-full rounded-full bg-[#13110C] px-6 py-3 font-bold text-white disabled:opacity-50"
+              className="mt-3 w-full rounded-full bg-[#13110C] px-6 py-3 font-bold text-white disabled:opacity-75"
             >
               {loading ? "Enviando..." : "Quero ser avisado(a)"}
             </button>

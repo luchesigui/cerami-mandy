@@ -20,6 +20,15 @@ async function siteHeaders() {
 }
 
 describe("security headers", () => {
+  it("keeps account, sign-in and API responses out of search results", async () => {
+    const rules = await config.headers()
+    for (const route of ["/conta", "/entrar", "/api/:path*"]) {
+      expect(rules.find(({ source }) => source === route)?.headers).toContainEqual({
+        key: "X-Robots-Tag", value: "noindex, nofollow",
+      })
+    }
+  })
+
   it("are sent on every path", async () => {
     expect(await siteHeaders()).toMatchObject({
       "X-Content-Type-Options": "nosniff",

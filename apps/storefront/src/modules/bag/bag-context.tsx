@@ -12,6 +12,7 @@ import {
 
 import { isLocalPickup, type ShippingOption } from "@lib/shipping/types"
 
+import { resetCheckout, watchCheckout } from "./checkout-draft"
 import {
   browserStorage,
   forgetPendingOrder,
@@ -32,6 +33,7 @@ type BagState = {
 
 type BagContextValue = BagState & {
   hydrated: boolean
+  checkoutVersion: number
   count: number
   has: (id: string) => boolean
   add: (id: string) => void
@@ -58,9 +60,8 @@ const readStorage = (): BagState => {
     if (!raw) return EMPTY
     const parsed = JSON.parse(raw) as Partial<BagState>
     return {
-      ids: Array.isArray(parsed.ids) ? parsed.ids : [],
-      cep: typeof parsed.cep === "string" ? parsed.cep : "",
-      shipping: parsed.shipping ?? null,
+      ...EMPTY,
+      ids: Array.isArray(parsed.ids) ? parsed.ids.filter((id) => typeof id === "string") : [],
     }
   } catch {
     return EMPTY
@@ -70,6 +71,7 @@ const readStorage = (): BagState => {
 export function BagProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<BagState>(EMPTY)
   const [hydrated, setHydrated] = useState(false)
+  const [checkoutVersion, setCheckoutVersion] = useState(0)
   const [pending, setPending] = useState<PendingOrder[]>([])
   const excluded = useRef<string | null>(null)
 
@@ -86,16 +88,21 @@ export function BagProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     setState(readStorage())
     setHydrated(true)
+    return watchCheckout((restore) => {
+      if (restore) setState(readStorage())
+      else setState((prev) => ({ ...EMPTY, ids: prev.ids }))
+      setCheckoutVersion((version) => version + 1)
+    })
   }, [])
 
   useEffect(() => {
     if (!hydrated) return
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ ids: state.ids }))
     } catch {
       // Storage unavailable (private mode); the bag lives for this visit only.
     }
-  }, [state, hydrated])
+  }, [state.ids, hydrated])
 
   const has = useCallback((id: string) => state.ids.includes(id), [state.ids])
 
@@ -137,7 +144,8 @@ export function BagProvider({ children }: { children: React.ReactNode }) {
   }, [])
 
   const clear = useCallback(() => {
-    setState((prev) => ({ ...EMPTY, cep: prev.cep }))
+    resetCheckout("paid")
+    setState(EMPTY)
   }, [])
 
   const savePending = useCallback((order: PendingOrder) => {
@@ -150,6 +158,7 @@ export function BagProvider({ children }: { children: React.ReactNode }) {
         forgetPendingOrder(browserStorage(), orderId, Date.now()).orders
       )
       if (!boughtIds.length) return
+      resetCheckout("paid")
       setState((prev) => ({
         ...prev,
         ids: prev.ids.filter((id) => !boughtIds.includes(id)),
@@ -185,6 +194,7 @@ export function BagProvider({ children }: { children: React.ReactNode }) {
     () => ({
       ...state,
       hydrated,
+      checkoutVersion,
       count: state.ids.length,
       has,
       add,
@@ -201,6 +211,7 @@ export function BagProvider({ children }: { children: React.ReactNode }) {
     [
       state,
       hydrated,
+      checkoutVersion,
       has,
       add,
       remove,

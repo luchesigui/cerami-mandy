@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
+import { LOCAL_PICKUP_OPTION, type ShippingOption } from "@lib/shipping/types"
 import { AuthProvider, useAuth } from "@modules/auth/auth-context"
 import type { BagProduct } from "@modules/bag/actions"
 import AddToBagButton from "@modules/bag/components/add-to-bag-button"
@@ -20,6 +21,7 @@ const state = vi.hoisted(() => ({
   ids: [] as string[],
   pending: [] as PendingOrder[],
   products: [] as BagProduct[],
+  shipping: null as ShippingOption | null,
   hydrated: true,
 }))
 
@@ -31,7 +33,7 @@ vi.mock("@modules/bag/bag-context", () => ({
     hydrated: state.hydrated,
     count: state.ids.length,
     cep: "",
-    shipping: null,
+    shipping: state.shipping,
     has: (id: string) => state.ids.includes(id),
   }),
 }))
@@ -91,6 +93,7 @@ const set = (
 }
 
 beforeEach(() => {
+  state.shipping = null
   vi.useFakeTimers()
   vi.setSystemTime(NOW)
 })
@@ -100,6 +103,16 @@ const views = {
   bag: () => renderToStaticMarkup(<BagTemplate />),
   checkout: () => renderToStaticMarkup(<CheckoutTemplate />),
 }
+
+it("links back to the piece and enables checkout after choosing pickup", () => {
+  set([product("blue", { slug: "caneca-azul" })], [])
+  const bag = views.bag()
+  expect(bag).toContain('href="/produtos/caneca-azul"')
+  expect(bag).not.toContain('href="/finalizar"')
+
+  state.shipping = LOCAL_PICKUP_OPTION
+  expect(views.bag()).toContain('href="/finalizar"')
+})
 
 describe("pending order block", () => {
   it("shows the time left and both links, without announcing each second", () => {
@@ -127,6 +140,7 @@ describe("pending order block", () => {
       set([])
       const html = views[view]()
       expect(html).toContain("Sua sacola está vazia")
+      expect(html).toContain('href="/"')
       expect(html).toContain("Continuar pagamento")
     }
   )
@@ -154,12 +168,14 @@ describe("bag with pending pieces", () => {
     expect(html).not.toContain("Opções de entrega")
     // The block and the summary column.
     expect(html.split(`href="${PAY}"`)).toHaveLength(3)
+    expect(html.split(`href="/pedido/${ORDER_ID}?t=fake-access-token-1"`)).toHaveLength(3)
   })
 
   it("replaces the checkout form", () => {
     set([mine])
     const html = views.checkout()
     expect(html).toContain("já estão reservadas para você")
+    expect(html).toContain('href="/sacola"')
     expect(html).not.toContain("Reservar e pagar")
   })
 
@@ -171,6 +187,7 @@ describe("bag with pending pieces", () => {
     expect(bag).not.toContain("Remova as peças indisponíveis")
 
     const checkout = views.checkout()
+    expect(checkout).toContain('href="/sacola"')
     expect(checkout).toContain("Caneca other")
     expect(checkout).not.toContain("Caneca mine")
     expect(checkout).toContain("Reservar e pagar")

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 
 import { getSession } from "@lib/auth/session"
+import { getFairMode } from "@lib/fair-mode"
 import {
   canAccessOrder,
   confirmPayment,
@@ -68,5 +69,13 @@ export async function GET(
   } catch (err) {
     order = await reload(order, err)
   }
-  return NextResponse.json(toPublicOrder(order))
+  const result = toPublicOrder(order)
+  if (order.status === "aguardando_pagamento") {
+    const fairMode = await getFairMode().catch(() => {
+      console.error("[orders] fair status unavailable for pending order")
+      return null
+    })
+    if (fairMode !== false) return NextResponse.json({ ...result, fairMode })
+  }
+  return NextResponse.json(result)
 }

@@ -13,7 +13,7 @@ import {
 import type { PublicOrder } from "@lib/orders"
 import { isValidCep, maskCep, normalizeCep } from "@lib/shipping/cep"
 import { useAuth } from "@modules/auth/auth-context"
-import LocalizedClientLink from "@modules/common/components/localized-client-link"
+import Link from "next/link"
 import ResumePaymentLink from "@modules/orders/components/resume-payment-link"
 import { formatShippingPrice } from "@/sanity/format"
 
@@ -105,7 +105,28 @@ function EyeOffIcon({ className = "h-4 w-4" }: { className?: string }) {
   )
 }
 
+function AccountLoading() {
+  return (
+    <div className="px-6 py-24 text-center text-sm text-[#13110C]/60">
+      Carregando sua conta...
+    </div>
+  )
+}
+
 export default function AccountPage() {
+  const router = useRouter()
+  const { loaded, customer } = useAuth()
+  const email = customer?.email
+  useEffect(() => {
+    if (loaded && !email) router.replace("/entrar?redirect=/conta")
+  }, [email, loaded, router])
+
+  // A session change must discard all previous profile, address and password inputs.
+  if (!loaded || !email) return <AccountLoading />
+  return <AccountContent key={email} email={email} />
+}
+
+function AccountContent({ email }: { email: string }) {
   const router = useRouter()
   const { logout } = useAuth()
   const [loading, setLoading] = useState(true)
@@ -151,13 +172,15 @@ export default function AccountPage() {
   const lastCepLookup = useRef("")
 
   useEffect(() => {
-    fetch("/api/conta")
+    let cancelled = false
+    fetch("/api/conta", { cache: "no-store" })
       .then(async (res) => {
-        if (!res.ok) {
+        const data = res.ok ? await res.json() : null
+        if (cancelled) return
+        if (data?.customer?.email !== email) {
           router.replace("/entrar?redirect=/conta")
           return
         }
-        const data = await res.json()
         setCustomer(data.customer)
         setOrders(data.orders || [])
         setProfileForm({
@@ -179,9 +202,12 @@ export default function AccountPage() {
         setLoading(false)
       })
       .catch(() => {
-        router.replace("/entrar?redirect=/conta")
+        if (!cancelled) router.replace("/entrar?redirect=/conta")
       })
-  }, [router])
+    return () => {
+      cancelled = true
+    }
+  }, [email, router])
 
   // ViaCEP address auto-fill
   useEffect(() => {
@@ -363,13 +389,7 @@ export default function AccountPage() {
     }
   }
 
-  if (loading) {
-    return (
-      <div className="px-6 py-24 text-center text-sm text-[#13110C]/60">
-        Carregando sua conta...
-      </div>
-    )
-  }
+  if (loading) return <AccountLoading />
 
   return (
     <div className="mx-auto max-w-[1000px] px-4 py-12 text-[#13110C] sm:px-8">
@@ -454,12 +474,12 @@ export default function AccountPage() {
               <p className="mt-1 text-xs text-[#6b655b]">
                 Quando você adquirir uma cerâmica exclusiva, o pedido aparecerá aqui.
               </p>
-              <LocalizedClientLink
+              <Link
                 href="/"
                 className="mt-6 inline-block rounded-full bg-[#FCAB42] px-8 py-3 text-xs font-bold uppercase tracking-wider text-[#13110C]"
               >
                 Conhecer as peças
-              </LocalizedClientLink>
+              </Link>
             </div>
           ) : (
             orders.map((order) => {
@@ -529,7 +549,7 @@ export default function AccountPage() {
                           href={`https://melhorrastreio.com.br/rastreio/${order.trackingCode}`}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 font-bold uppercase text-[#13110C] underline underline-offset-2 hover:text-[#FCAB42]"
+                          className="inline-flex items-center gap-1.5 font-bold uppercase text-[#13110C] underline underline-offset-2 hover:text-[#A85A00]"
                         >
                           Rastrear: {order.trackingCode} ↗
                         </a>
@@ -548,12 +568,12 @@ export default function AccountPage() {
                       expiresAt={order.expiresAt}
                     />
 
-                    <LocalizedClientLink
+                    <Link
                       href={`/pedido/${order.id}`}
                       className="rounded-full bg-[#13110C] px-5 py-2 font-bold uppercase tracking-wider text-white transition-opacity hover:opacity-90"
                     >
                       Ver detalhes do pedido →
-                    </LocalizedClientLink>
+                    </Link>
                   </div>
                 </div>
               )
@@ -665,7 +685,7 @@ export default function AccountPage() {
             <button
               type="submit"
               disabled={savingProfile}
-              className="mt-4 rounded-full bg-[#FCAB42] px-8 py-3 text-xs font-bold uppercase tracking-wider text-[#13110C] hover:opacity-90 disabled:opacity-50"
+              className="mt-4 rounded-full bg-[#FCAB42] px-8 py-3 text-xs font-bold uppercase tracking-wider text-[#13110C] hover:opacity-90 disabled:opacity-75"
             >
               {savingProfile ? "Salvando..." : "Salvar alterações"}
             </button>
@@ -846,7 +866,7 @@ export default function AccountPage() {
             <button
               type="submit"
               disabled={savingAddress}
-              className="mt-4 rounded-full bg-[#FCAB42] px-8 py-3 text-xs font-bold uppercase tracking-wider text-[#13110C] hover:opacity-90 disabled:opacity-50"
+              className="mt-4 rounded-full bg-[#FCAB42] px-8 py-3 text-xs font-bold uppercase tracking-wider text-[#13110C] hover:opacity-90 disabled:opacity-75"
             >
               {savingAddress ? "Salvando..." : "Salvar endereço"}
             </button>
@@ -981,7 +1001,7 @@ export default function AccountPage() {
             <button
               type="submit"
               disabled={savingPassword}
-              className="mt-4 rounded-full bg-[#FCAB42] px-8 py-3 text-xs font-bold uppercase tracking-wider text-[#13110C] hover:opacity-90 disabled:opacity-50"
+              className="mt-4 rounded-full bg-[#FCAB42] px-8 py-3 text-xs font-bold uppercase tracking-wider text-[#13110C] hover:opacity-90 disabled:opacity-75"
             >
               {savingPassword
                 ? "Salvando..."

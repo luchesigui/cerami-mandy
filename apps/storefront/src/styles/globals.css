@@ -10,6 +10,13 @@
   --cerami-cream: #FFFDF9;
 }
 
+@layer base {
+  input::placeholder,
+  textarea::placeholder {
+    color: #6b655b;
+  }
+}
+
 @layer utilities {
   /* Chrome, Safari and Opera */
   .no-scrollbar::-webkit-scrollbar {

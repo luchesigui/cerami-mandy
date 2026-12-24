@@ -1,9 +1,9 @@
 "use client"
 
-import Image from "next/image"
+import Link from "next/link"
 
-import LocalizedClientLink from "@modules/common/components/localized-client-link"
 import { formatShippingPrice } from "@/sanity/format"
+import ProductImage from "@modules/common/components/product-image"
 
 import type { BagProduct } from "../actions"
 import { useBag } from "../bag-context"
@@ -31,10 +31,9 @@ const BagItems = ({ items, missing, editable = true }: Props) => {
           <li key={item.id} className="flex items-center gap-4 py-4">
             <div className="relative h-[100px] w-[80px] shrink-0 overflow-hidden rounded-xl bg-[#F4EFE6]">
               {item.imageUrl && (
-                <Image
+                <ProductImage
                   src={item.imageUrl}
                   alt={item.imageAlt}
-                  fill
                   sizes="80px"
                   className={`object-cover ${
                     buyable
@@ -46,19 +45,19 @@ const BagItems = ({ items, missing, editable = true }: Props) => {
             </div>
             <div className="min-w-0 flex-1">
               {item.slug ? (
-                <LocalizedClientLink
+                <Link
                   href={`/produtos/${item.slug}`}
                   className="font-bold hover:underline"
                 >
                   {item.title}
-                </LocalizedClientLink>
+                </Link>
               ) : (
                 <span className="font-bold">{item.title}</span>
               )}
               {mine ? (
                 <p className="mt-1 text-sm">
                   {formatShippingPrice(item.price)}
-                  <span className="block font-bold text-[#BD5717]">
+                  <span className="block font-bold text-[#A85A00]">
                     Reservada para você
                   </span>
                 </p>

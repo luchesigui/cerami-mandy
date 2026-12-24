@@ -35,20 +35,24 @@ const ADDRESS_FIELDS = [
 // The logged-in customer, or null. The session only names them; the rest of the
 // profile comes from the account.
 export async function fetchCheckoutCustomer(): Promise<CheckoutCustomer | null> {
-  const session = (await (await fetch("/api/auth/sessao")).json()) as {
+  const response = await fetch("/api/auth/sessao", { cache: "no-store" })
+  if (!response.ok) throw new Error("Session unavailable")
+  const session = (await response.json()) as {
     authenticated?: boolean
     customer?: CheckoutCustomer | null
   }
-  if (!session.authenticated || !session.customer) return null
-
-  try {
-    const res = await fetch("/api/conta", { cache: "no-store" })
-    if (!res.ok) return session.customer
-    const account = (await res.json()) as { customer?: CheckoutCustomer }
-    return account.customer ?? session.customer
-  } catch {
-    return session.customer
+  if (session.authenticated === false) return null
+  if (!session.authenticated || !session.customer?.email) {
+    throw new Error("Invalid session")
   }
+
+  const res = await fetch("/api/conta", { cache: "no-store" })
+  if (!res.ok) throw new Error("Account unavailable")
+  const account = (await res.json()) as { customer?: CheckoutCustomer }
+  if (account.customer?.email !== session.customer.email) {
+    throw new Error("Session changed")
+  }
+  return account.customer
 }
 
 // Fills only what is still empty: what the customer typed stays.

@@ -2,168 +2,253 @@ import "server-only"
 
 import crypto from "node:crypto"
 
-import { FAIR_MODE_QUERY } from "@/sanity/queries"
+import {
+  FAIR_INTEREST_EXISTS_QUERY,
+  FAIR_INTERESTS_QUERY,
+  FAIR_PRODUCT_QUERY,
+  FAIR_PRODUCTS_QUERY,
+  FAIR_STOCK_QUERY,
+} from "@/sanity/queries"
 import { writeClient } from "@/sanity/write-client"
 import { serverClient } from "@/sanity/server-client"
 import { sendFairPieceAvailableEmail } from "@lib/email"
 import { getSiteUrl } from "@lib/util/deploy-env"
 
+import type { FairMode } from "../../../sanity.types"
+
 export const normalizeInterestEmail = (email: string) =>
   email.trim().toLowerCase()
-export const buildFairBagUrl = (id: string) =>
-  `/sacola?adicionar=${encodeURIComponent(id)}`
-export const isFairProductAvailable = (product: {
-  status?: string
-  inventory?: number
-  reserved?: boolean
-}) =>
-  product.status === "active" &&
-  (product.inventory ?? 0) > 0 &&
-  !product.reserved
 
-export async function getFairMode() {
-  const client = serverClient.withConfig({ useCdn: false })
-  return (
-    (await client.fetch<{ active?: boolean } | null>(FAIR_MODE_QUERY))
-      ?.active === true
-  )
+// Read the singleton directly so a switch does not wait for the query index.
+async function readMode() {
+  const mode = await serverClient.getDocument<FairMode>("fairMode")
+  if (mode && (mode._type !== "fairMode" || typeof mode.active !== "boolean")) {
+    throw new Error("Invalid fair state")
+  }
+  return mode
 }
+
+export const getFairMode = async () => (await readMode())?.active === true
+
+// Online checkout holds at most one unit, even for multi-unit blind boxes.
+const fairStock = (piece: {
+  inventory: number | null
+  reserved: boolean | null
+}) => Math.max(0, (piece.inventory ?? 0) - (piece.reserved ? 1 : 0))
 
 export async function getFairStatus() {
-  const [active, products] = await Promise.all([
-    getFairMode(),
-    serverClient.fetch<
-      {
-        _id: string
-        title: string
-        slug: string
-        price: number
-        inventory: number
-        status: string
-        reserved: boolean
-      }[]
-    >(
-      `*[_type == "product" && defined(slug.current) && status == "active"]{_id,title,"slug":slug.current,price,inventory,status,"reserved":defined(reservedUntil) && dateTime(reservedUntil) > dateTime(now())}`,
-    ),
+  const [mode, pieces] = await Promise.all([
+    readMode(),
+    writeClient.fetch(FAIR_PRODUCTS_QUERY),
   ])
+  const products = pieces.map((piece) => ({
+    ...piece,
+    fairStock: fairStock(piece),
+  }))
   return {
-    active,
-    products: products.map((p) => ({
-      id: p._id,
-      title: p.title,
-      slug: p.slug,
-      price: p.price,
-      inventory: p.inventory,
-      available: isFairProductAvailable(p),
-      reserved: p.reserved,
-    })),
+    active: mode?.active === true,
+    fairId: mode?.active ? mode._rev : null,
+    products,
+    reservations: products.filter((p) => p.reserved),
   }
 }
 
-export async function setFairMode(active: boolean) {
-  const now = new Date().toISOString()
-  await writeClient.createIfNotExists({
-    _id: "fairMode",
-    _type: "fairMode",
-    active: false,
-  })
-  await writeClient
-    .patch("fairMode")
-    .set({ active, ...(active ? { startedAt: now } : { endedAt: now }) })
-    .commit()
-}
-
-export async function endFairMode(soldProductIds: string[] = []) {
-  const requested = Array.from(new Set(soldProductIds))
-  const known = requested.length
-    ? await writeClient.fetch<string[]>(
-        `*[_type == "product" && _id in $ids]._id`,
-        { ids: requested },
-      )
-    : []
-  const ids = requested.filter((id) => known.includes(id))
-  const drafts = ids.length
-    ? await writeClient.fetch<string[]>(`*[_id in $ids]._id`, {
-        ids: ids.map((id) => `drafts.${id}`),
+export async function startFairMode() {
+  const mode = await readMode()
+  // Retrying activation must preserve the start time for online payment checks.
+  if (!mode?.active) {
+    const fields = { active: true, startedAt: new Date().toISOString() }
+    if (mode) {
+      await writeClient
+        .patch("fairMode")
+        .ifRevisionId(mode._rev)
+        .set(fields)
+        .unset(["endedAt"])
+        .commit()
+    } else {
+      await writeClient.create({
+        _id: "fairMode",
+        _type: "fairMode",
+        ...fields,
       })
-    : []
-  const now = new Date().toISOString()
-  const tx = writeClient.transaction()
-  for (const id of ids) {
-    tx.patch(id, (p) =>
-      p
-        .set({ inventory: 0, soldAt: now })
-        .unset(["reservedUntil", "reservedBy"]),
-    )
-    if (drafts.includes(`drafts.${id}`))
-      tx.patch(`drafts.${id}`, (p) =>
-        p
-          .set({ inventory: 0, soldAt: now })
-          .unset(["reservedUntil", "reservedBy"]),
-      )
+    }
   }
-  await tx.commit()
-  await setFairMode(false)
-  const interests = await writeClient.fetch<
-    {
-      _id: string
-      email: string
-      productId: string
-      title: string
-      slug: string
-      status: string
-      inventory: number
-      reserved: boolean
-    }[]
-  >(
-    `*[_type == "fairInterest" && !defined(notifiedAt) && !defined(outcome)]{_id,email,"productId":product._ref,"title":product->title,"slug":product->slug.current,"status":product->status,"inventory":product->inventory,"reserved":defined(product->reservedUntil) && dateTime(product->reservedUntil) > dateTime(now())}`,
-  )
+  const { active, fairId, reservations } = await getFairStatus()
+  return { active, fairId, reservations }
+}
+
+type Sale = { productId: string; quantity: number }
+type CloseInput = {
+  fairId?: unknown
+  soldProductIds?: unknown
+  soldItems?: unknown
+}
+
+const validId = (id: unknown): id is string =>
+  typeof id === "string" && /^[a-zA-Z0-9_-]+$/.test(id)
+
+export function parseSales({
+  soldProductIds,
+  soldItems,
+  fairId,
+}: CloseInput): Sale[] | null {
+  if (fairId !== undefined && (typeof fairId !== "string" || !fairId))
+    return null
+  if (soldProductIds !== undefined) {
+    if (
+      soldItems !== undefined ||
+      !Array.isArray(soldProductIds) ||
+      !soldProductIds.every(validId)
+    ) {
+      return null
+    }
+    return Array.from(new Set(soldProductIds), (productId) => ({
+      productId,
+      quantity: 1,
+    }))
+  }
+  if (soldItems === undefined) return []
+  if (!fairId || !Array.isArray(soldItems)) return null
+  const seen = new Set<string>()
+  for (const item of soldItems) {
+    if (
+      !validId(item?.productId) ||
+      seen.has(item.productId) ||
+      !Number.isSafeInteger(item.quantity) ||
+      item.quantity < 1
+    )
+      return null
+    seen.add(item.productId)
+  }
+  return soldItems
+}
+
+export async function endFairMode(sales: Sale[], fairId?: string) {
+  const mode = await readMode()
+  if (!mode || (mode.active && fairId !== undefined && mode._rev !== fairId)) {
+    return { error: "Consulte a feirinha atual antes de encerrar." }
+  }
+  let soldMarked = 0
+  // A repeated close may retry notifications, never a second stock change.
+  if (mode.active) {
+    const ids = sales.flatMap(({ productId }) => [
+      productId,
+      `drafts.${productId}`,
+    ])
+    const stock = ids.length
+      ? await writeClient.fetch(FAIR_STOCK_QUERY, {
+          ids,
+          startedAt: mode.startedAt ?? mode._createdAt,
+        })
+      : []
+    const pieces = new Map(stock.map((p) => [p._id, p]))
+    const now = new Date().toISOString()
+    const tx = writeClient.transaction()
+    const conflicts = []
+    for (const { productId, quantity } of sales) {
+      const piece = pieces.get(productId)
+      const available = piece ? fairStock(piece) : 0
+      if (!piece || quantity > available) {
+        conflicts.push({
+          productId,
+          quantity,
+          fairStock: available,
+          orderNumbers: piece?.orderNumbers ?? [],
+        })
+        continue
+      }
+      const draft = pieces.get(`drafts.${productId}`)
+      // Use the published count and hold even when a Studio draft is stale.
+      for (const doc of draft ? [piece, draft] : [piece]) {
+        tx.patch(doc._id, (p) => {
+          const next = p.ifRevisionId(doc._rev).set({
+            inventory: (piece.inventory ?? 0) - quantity,
+            soldAt: now,
+          })
+          return piece.reserved
+            ? next.set({
+                reservedUntil: piece.reservedUntil,
+                reservedBy: piece.reservedBy,
+              })
+            : next.unset(["reservedUntil", "reservedBy"])
+        })
+      }
+      soldMarked += quantity
+    }
+    if (conflicts.length) {
+      return {
+        error: "Confira as vendas e reservas. A feirinha continua ativa.",
+        conflicts,
+      }
+    }
+    await tx
+      .patch("fairMode", (p) =>
+        p.ifRevisionId(mode._rev).set({ active: false, endedAt: now })
+      )
+      .commit()
+  }
+
+  const result = mode.active
+    ? { soldMarked }
+    : { soldMarked, alreadyClosed: true }
+  try {
+    return { ...result, ...(await notifyInterests()) }
+  } catch {
+    console.error("[fair-mode] failed to load interests after closing")
+    return { ...result, notificationsFailed: true }
+  }
+}
+
+async function notifyInterests() {
+  const interests = await writeClient.fetch(FAIR_INTERESTS_QUERY)
   let emailed = 0,
     failed = 0,
-    skipped = 0
-  for (const interest of interests) {
-    if (!isFairProductAvailable(interest)) {
-      await writeClient.patch(interest._id).set({ outcome: "sold" }).commit()
-      skipped++
-      continue
-    }
+    skipped = 0,
+    pending = 0
+  for (const { _id, product, email } of interests) {
     try {
-      const sent = await sendFairPieceAvailableEmail(
-        interest.email,
-        { id: interest.productId, title: interest.title, slug: interest.slug },
-        getSiteUrl(),
-      )
-      if (sent) {
+      if (product?.inventory === 0) {
+        await writeClient.patch(_id).set({ outcome: "sold" }).commit()
+        skipped++
+      } else if (!product?.available) {
+        // A reservation can expire. A later close retries the same interest.
+        pending++
+      } else if (!email || !product.title || !product.slug) {
+        failed++
+      } else if (
+        await sendFairPieceAvailableEmail(
+          email,
+          { id: product._id, title: product.title, slug: product.slug },
+          getSiteUrl(),
+          `fair/${_id}`
+        )
+      ) {
         await writeClient
-          .patch(interest._id)
+          .patch(_id)
           .set({ notifiedAt: new Date().toISOString(), outcome: "notified" })
           .commit()
         emailed++
       } else failed++
     } catch {
+      console.error("[fair-mode] failed to process an interest")
       failed++
     }
   }
-  return { soldMarked: ids.length, emailed, failed, skipped }
+  return { emailed, failed, skipped, ...(pending ? { pending } : {}) }
 }
 
 export async function createFairInterest(productId: string, email: string) {
-  const product = await serverClient.fetch<{
-    _id: string
-    status: string
-    inventory: number
-    reserved: boolean
-  } | null>(
-    `*[_type == "product" && _id == $id][0]{_id,status,inventory,"reserved":defined(reservedUntil) && dateTime(reservedUntil) > dateTime(now())}`,
-    { id: productId },
-  )
+  const product = await serverClient.fetch(FAIR_PRODUCT_QUERY, {
+    id: productId,
+  })
   if (!product) return "missing" as const
-  if (!isFairProductAvailable(product)) return "unavailable" as const
+  if (!product.available) return "unavailable" as const
+  if (!(await getFairMode())) return "closed" as const
   const normalized = normalizeInterestEmail(email)
-  const exists = await writeClient.fetch<boolean>(
-    `count(*[_type == "fairInterest" && lower(email) == $email && product._ref == $productId && !defined(notifiedAt) && !defined(outcome)]) > 0`,
-    { email: normalized, productId },
-  )
+  const exists = await writeClient.fetch(FAIR_INTEREST_EXISTS_QUERY, {
+    email: normalized,
+    productId,
+  })
   if (exists) return "duplicate" as const
   await writeClient.create({
     _id: `fair-interest.${crypto.randomUUID()}`,

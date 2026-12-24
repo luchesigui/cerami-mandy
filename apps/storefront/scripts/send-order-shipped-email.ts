@@ -1,26 +1,25 @@
-import fs from "node:fs"
-import path from "node:path"
+import "./load-env"
 
-const envPath = path.resolve(process.cwd(), ".env.local")
-const proc = process as unknown as { loadEnvFile?: (path?: string) => void }
-if (fs.existsSync(envPath) && typeof proc.loadEnvFile === "function") {
-  proc.loadEnvFile(envPath)
-}
-
+import { isValidEmail } from "../src/lib/br-documents"
 import { notifyOrderShipped } from "../src/lib/orders"
 
 async function main() {
   const args = process.argv.slice(2)
-  const force = args.includes("--force")
   const toIndex = args.indexOf("--to")
-  const toEmail = toIndex !== -1 ? args[toIndex + 1] : undefined
-  const orderIdentifier = args.find(
-    (a, idx) => a !== "--force" && a !== "--to" && idx !== toIndex + 1
-  )
+  const toEmail = toIndex === -1 ? undefined : args.splice(toIndex, 2)[1]?.trim()
+  const force = args.includes("--force")
+  const orders = args.filter((arg) => arg !== "--force")
+  const [orderIdentifier] = orders
 
-  if (!orderIdentifier) {
+  // An invalid test recipient must never fall back to the customer's email.
+  if (
+    orders.length !== 1 ||
+    !orderIdentifier ||
+    orderIdentifier.startsWith("-") ||
+    (toIndex !== -1 && !isValidEmail(toEmail ?? ""))
+  ) {
     console.error(
-      "Usage: npx tsx scripts/send-order-shipped-email.ts <orderNumber-or-id> [--force] [--to <email>]"
+      "Usage: npm run notify-shipped -- <orderNumber-or-id> [--force] [--to <email>]"
     )
     process.exit(1)
   }

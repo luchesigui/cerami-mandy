@@ -11,8 +11,7 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit --incremental false",
     "shipment": "node --conditions react-server --import tsx scripts/generate-order-shipment.ts",
-    "notify-shipped": "node --conditions react-server --import tsx scripts/send-order-shipped-email.ts",
-    "analyze": "ANALYZE=true next build"
+    "notify-shipped": "node --conditions react-server --import tsx scripts/send-order-shipped-email.ts"
   },
   "dependencies": {
     "@headlessui/react": "^2.2.0",
@@ -21,10 +20,11 @@
     "next-sanity": "^11.6.13",
     "react": "19.0.5",
     "react-dom": "19.0.5",
-    "server-only": "^0.0.1"
+    "server-only": "^0.0.1",
+    "tsx": "^4.21.0"
   },
   "devDependencies": {
-    "@types/node": "17.0.21",
+    "@types/node": "^22.20.8",
     "@types/react": "19.0.5",
     "@types/react-dom": "19.0.5",
     "autoprefixer": "^10.4.2",

@@ -1,6 +1,8 @@
 import Image from "next/image"
 
-import LocalizedClientLink from "@modules/common/components/localized-client-link"
+import Link from "next/link"
+
+import WhatsAppLink from "@modules/common/components/whatsapp-link"
 
 const InstagramIcon = () => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-6 w-6" aria-hidden="true">
@@ -24,35 +26,36 @@ export default function Footer() {
     >
       <div className="mx-auto max-w-[1200px] px-6 py-8 sm:px-10">
         <div className="flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between border-b border-[#13110C]/15 pb-6">
-          <LocalizedClientLink href="/" aria-label="Cerami Mandy - início">
+          <Link href="/" aria-label="Cerami Mandy - início">
             <Image
+              unoptimized
               src="/cerami/wordmark.png"
               alt="Cerami Mandy"
               width={495}
               height={242}
               className="h-auto w-[110px] sm:w-[126px]"
             />
-          </LocalizedClientLink>
+          </Link>
 
           <nav className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs font-bold uppercase tracking-wider">
-            <LocalizedClientLink
+            <Link
               href="/politica-de-privacidade"
               className="transition-opacity hover:opacity-70"
             >
               Privacidade
-            </LocalizedClientLink>
-            <LocalizedClientLink
+            </Link>
+            <Link
               href="/termos-de-uso"
               className="transition-opacity hover:opacity-70"
             >
               Termos de Uso
-            </LocalizedClientLink>
-            <LocalizedClientLink
+            </Link>
+            <Link
               href="/trocas-e-devolucoes"
               className="transition-opacity hover:opacity-70"
             >
               Trocas e Devoluções
-            </LocalizedClientLink>
+            </Link>
           </nav>
 
           <div className="flex items-center gap-3 sm:gap-4">
@@ -80,6 +83,9 @@ export default function Footer() {
           </div>
         </div>
 
+        <address className="pt-4 text-sm not-italic">
+          Fale com a Cerami Mandy pelo <WhatsAppLink />.
+        </address>
         <div className="flex flex-col gap-2 pt-4 text-xs text-[#13110C]/75 sm:flex-row sm:items-center sm:justify-between">
           <p>
             © {new Date().getFullYear()} Cerami Mandy. Peças cerâmicas artesanais feitas à mão.

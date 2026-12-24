@@ -1,11 +1,4 @@
-import fs from "node:fs"
-import path from "node:path"
-
-const envPath = path.resolve(process.cwd(), ".env.local")
-const proc = process as unknown as { loadEnvFile?: (path?: string) => void }
-if (fs.existsSync(envPath) && typeof proc.loadEnvFile === "function") {
-  proc.loadEnvFile(envPath)
-}
+import "./load-env"
 
 import { writeClient } from "../src/sanity/write-client"
 import { ORDER_BY_ID_QUERY, ORDER_BY_NUMBER_QUERY } from "../src/sanity/queries"
@@ -19,7 +12,7 @@ import {
 async function main() {
   const arg = process.argv[2]
   if (!arg) {
-    console.error("Usage: npx tsx scripts/generate-order-shipment.ts <orderNumber-or-id>")
+    console.error("Usage: npm run shipment -- <orderNumber-or-id>")
     process.exit(1)
   }
 

@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import LocalizedClientLink from "@modules/common/components/localized-client-link"
+import Link from "next/link"
 import FairModeModal from "./fair-mode-modal"
 import { getBagProducts } from "../actions"
 import { useBag } from "../bag-context"
@@ -14,7 +14,7 @@ type Props = {
   productTitle?: string
 }
 const buttonClassName =
-  "mt-4 inline-flex items-center justify-center self-start rounded-full bg-[#FCAB42] px-10 py-3 text-sm font-bold uppercase tracking-wider text-[#13110C] hover:opacity-90 transition-opacity disabled:cursor-not-allowed disabled:opacity-50"
+  "mt-4 inline-flex items-center justify-center self-start rounded-full bg-[#FCAB42] px-10 py-3 text-sm font-bold uppercase tracking-wider text-[#13110C] hover:opacity-90 transition-opacity disabled:cursor-not-allowed disabled:opacity-75"
 
 const AddToBagButton = ({
   productId,
@@ -77,9 +77,9 @@ const AddToBagButton = ({
     )
   if (hydrated && has(productId))
     return (
-      <LocalizedClientLink href="/sacola" className={buttonClassName}>
+      <Link href="/sacola" className={buttonClassName}>
         Na sacola - ver sacola
-      </LocalizedClientLink>
+      </Link>
     )
   async function click() {
     if (checking) return

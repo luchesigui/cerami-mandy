@@ -16,7 +16,10 @@ export const creatableTemplates = <T extends {schemaType: string}>(templates: T[
 export const allowedActions = <T extends {action?: string}>(
   actions: T[],
   {schemaType}: {schemaType: string},
-): T[] =>
-  STOREFRONT_TYPES.includes(schemaType)
+): T[] => {
+  // Even publishing an old draft could bypass stock and notification handling.
+  if (schemaType === 'fairMode') return []
+  return STOREFRONT_TYPES.includes(schemaType)
     ? actions.filter((item) => item.action !== 'duplicate')
     : actions
+}

@@ -1,7 +1,13 @@
 import { NextResponse } from "next/server"
 
 import { safeEqual } from "@lib/safe-equal"
-import { endFairMode, getFairStatus, setFairMode } from "@lib/fair-mode"
+import {
+  endFairMode,
+  getFairStatus,
+  parseSales,
+  startFairMode,
+} from "@lib/fair-mode"
+import { isConflict } from "@lib/orders/store"
 
 export const dynamic = "force-dynamic"
 
@@ -10,47 +16,51 @@ export async function POST(request: Request) {
   if (!secret)
     return NextResponse.json(
       { error: "Serviço indisponível." },
-      { status: 503 },
+      { status: 503 }
     )
   if (
     !safeEqual(
       request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "",
-      secret,
+      secret
     )
   )
     return NextResponse.json({ error: "Não autorizado." }, { status: 401 })
-  let body: { action?: string; soldProductIds?: unknown }
-  try {
-    body = await request.json()
-  } catch {
+  const body = await request.json().catch(() => null)
+  if (!body || typeof body !== "object") {
     return NextResponse.json({ error: "Corpo inválido." }, { status: 400 })
   }
   try {
     if (body.action === "status")
       return NextResponse.json(await getFairStatus())
-    if (body.action === "on") {
-      await setFairMode(true)
-      return NextResponse.json({ active: true })
-    }
+    if (body.action === "on") return NextResponse.json(await startFairMode())
     if (body.action === "off") {
-      if (
-        body.soldProductIds !== undefined &&
-        (!Array.isArray(body.soldProductIds) ||
-          body.soldProductIds.some((id) => typeof id !== "string"))
-      )
+      const sales = parseSales(body)
+      if (!sales) {
         return NextResponse.json(
           { error: "Lista de peças inválida." },
-          { status: 400 },
+          { status: 400 }
         )
-      return NextResponse.json(
-        await endFairMode(body.soldProductIds as string[] | undefined),
-      )
+      }
+      const result = await endFairMode(sales, body.fairId)
+      return NextResponse.json(result, {
+        status: "error" in result ? 409 : 200,
+      })
     }
     return NextResponse.json({ error: "Ação inválida." }, { status: 400 })
-  } catch {
+  } catch (error) {
+    if (isConflict(error)) {
+      return NextResponse.json(
+        {
+          error:
+            "O estoque ou a feirinha mudou. Consulte o status antes de tentar de novo.",
+        },
+        { status: 409 }
+      )
+    }
+    console.error("[fair-mode] admin operation failed")
     return NextResponse.json(
       { error: "Não foi possível atualizar o modo feirinha." },
-      { status: 500 },
+      { status: 500 }
     )
   }
 }

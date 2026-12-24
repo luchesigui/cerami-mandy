@@ -1,7 +1,10 @@
 import { Metadata } from "next"
 import BagTemplate from "@modules/bag/templates/bag-template"
 
-export const metadata: Metadata = { title: "Sacola | Cerami Mandy" }
+export const metadata: Metadata = {
+  title: "Sacola",
+  robots: { index: false, follow: false },
+}
 
 export default async function BagPage({
   searchParams,

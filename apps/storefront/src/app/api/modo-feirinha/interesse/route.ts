@@ -11,8 +11,8 @@ export async function POST(request: Request) {
   } catch {
     return NextResponse.json({ error: "Dados inválidos." }, { status: 400 })
   }
-  const productId = typeof body.productId === "string" ? body.productId : ""
-  const email = typeof body.email === "string" ? body.email.trim() : ""
+  const productId = typeof body?.productId === "string" ? body.productId : ""
+  const email = typeof body?.email === "string" ? body.email.trim() : ""
   if (!productId || !isValidEmail(email))
     return NextResponse.json(
       { error: "Informe um e-mail válido." },
@@ -37,6 +37,11 @@ export async function POST(request: Request) {
         { error: "Esta peça não está mais disponível." },
         { status: 409 },
       )
+    if (result === "closed")
+      return NextResponse.json(
+        { error: "A feirinha terminou. Recarregue a página para comprar." },
+        { status: 409 },
+      )
     if (result === "duplicate")
       return NextResponse.json(
         { error: "Você já demonstrou interesse nesta peça." },
@@ -44,6 +49,7 @@ export async function POST(request: Request) {
       )
     return NextResponse.json({ ok: true })
   } catch {
+    console.error("[fair-mode] interest signup failed")
     return NextResponse.json(
       { error: "Não foi possível registrar seu interesse." },
       { status: 500 },

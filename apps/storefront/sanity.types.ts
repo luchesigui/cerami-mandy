@@ -435,29 +435,58 @@ export type AllSanitySchemaTypes =
   | Geopoint
 
 // Source: ../apps/storefront/src/sanity/queries.ts
-// Variable: FAIR_MODE_QUERY
-// Query: *[_id == "fairMode"][0]{active}
-export type FAIR_MODE_QUERY_RESULT =
-  | {
-      active: null
-    }
-  | {
-      active: boolean | null
-    }
-  | null
+// Variable: FAIR_PRODUCTS_QUERY
+// Query: *[_type == "product" && !(_id in path("drafts.**")) && !(_id in path("versions.**")) &&    ((status == "active" && defined(slug.current)) || (defined(reservedUntil) && dateTime(reservedUntil) > dateTime(now())))] {    "id": _id, title, "slug": slug.current, price, inventory,    "available": status == "active" && inventory > 0 && !(defined(reservedUntil) && dateTime(reservedUntil) > dateTime(now())), "reserved": defined(reservedUntil) && dateTime(reservedUntil) > dateTime(now()), reservedUntil,    "orderNumber": *[_type == "order" && _id == ^.reservedBy][0].number  }
+export type FAIR_PRODUCTS_QUERY_RESULT = Array<{
+  id: string
+  title: string | null
+  slug: string | null
+  price: number | null
+  inventory: number | null
+  available: boolean | false | null
+  reserved: boolean | false | null
+  reservedUntil: string | null
+  orderNumber: string | null
+}>
+
+// Source: ../apps/storefront/src/sanity/queries.ts
+// Variable: FAIR_STOCK_QUERY
+// Query: *[_type == "product" && _id in $ids] {    _id, _rev, inventory, reservedBy, reservedUntil, "reserved": defined(reservedUntil) && dateTime(reservedUntil) > dateTime(now()),    "orderNumbers": *[_type == "order" && !(_id in path("drafts.**")) && !(_id in path("versions.**")) && (      (_id == ^.reservedBy && dateTime(^.reservedUntil) > dateTime(now())) ||      (^._id in items[].product._ref && dateTime(payment.paidAt) >= dateTime($startedAt))    )].number  }
+export type FAIR_STOCK_QUERY_RESULT = Array<{
+  _id: string
+  _rev: string
+  inventory: number | null
+  reservedBy: string | null
+  reservedUntil: string | null
+  reserved: boolean | false | null
+  orderNumbers: Array<string | null>
+}>
+
+// Source: ../apps/storefront/src/sanity/queries.ts
+// Variable: FAIR_PRODUCT_QUERY
+// Query: *[_type == "product" && _id == $id][0]{"available": status == "active" && inventory > 0 && !(defined(reservedUntil) && dateTime(reservedUntil) > dateTime(now()))}
+export type FAIR_PRODUCT_QUERY_RESULT = {
+  available: boolean | false | null
+} | null
+
+// Source: ../apps/storefront/src/sanity/queries.ts
+// Variable: FAIR_INTEREST_EXISTS_QUERY
+// Query: count(*[_type == "fairInterest" && !(_id in path("drafts.**")) && !(_id in path("versions.**")) && !defined(notifiedAt) && !defined(outcome) && lower(email) == $email && product._ref == $productId]) > 0
+export type FAIR_INTEREST_EXISTS_QUERY_RESULT = boolean
 
 // Source: ../apps/storefront/src/sanity/queries.ts
 // Variable: FAIR_INTERESTS_QUERY
-// Query: *[_type == "fairInterest" && !defined(notifiedAt) && !defined(outcome)]{_id,email,"productId":product._ref,"title":product->title,"slug":product->slug.current,"status":product->status,"inventory":product->inventory,"reserved":defined(product->reservedUntil) && dateTime(product->reservedUntil) > dateTime(now())}
+// Query: *[_type == "fairInterest" && !(_id in path("drafts.**")) && !(_id in path("versions.**")) && !defined(notifiedAt) && !defined(outcome)] {    _id, email,    product->{_id, title, "slug": slug.current, inventory, "available": status == "active" && inventory > 0 && !(defined(reservedUntil) && dateTime(reservedUntil) > dateTime(now()))}  }
 export type FAIR_INTERESTS_QUERY_RESULT = Array<{
   _id: string
   email: string | null
-  productId: string | null
-  title: string | null
-  slug: string | null
-  status: "active" | "archived" | "draft" | null
-  inventory: number | null
-  reserved: boolean | false | null
+  product: {
+    _id: string
+    title: string | null
+    slug: string | null
+    inventory: number | null
+    available: boolean | false | null
+  } | null
 }>
 
 // Source: ../apps/storefront/src/sanity/queries.ts
@@ -554,8 +583,16 @@ export type ALL_SOLD_PRODUCTS_QUERY_RESULT = Array<{
 }>
 
 // Source: ../apps/storefront/src/sanity/queries.ts
+// Variable: SITEMAP_SLUGS_QUERY
+// Query: *[_type == "product" && !(_id in path("drafts.**")) && !(_id in path("versions.**")) && status == "active" && defined(slug.current)] | order(slug.current asc) { "slug": slug.current, _updatedAt }
+export type SITEMAP_SLUGS_QUERY_RESULT = Array<{
+  slug: string | null
+  _updatedAt: string
+}>
+
+// Source: ../apps/storefront/src/sanity/queries.ts
 // Variable: PRODUCT_BY_SLUG_QUERY
-// Query: *[_type == "product" && status == "active" && slug.current == $slug][0] {    _id,    title,    "slug": slug.current,    price,    compareAtPrice,    badges,    images,    "categoryId": category._ref,    description,    "plainDescription": pt::text(description),    details,    inventory,    "reserved": defined(reservedUntil) && dateTime(reservedUntil) > dateTime(now())  }
+// Query: *[_type == "product" && !(_id in path("drafts.**")) && !(_id in path("versions.**")) && status == "active" && slug.current == $slug][0] {    _id,    title,    "slug": slug.current,    price,    compareAtPrice,    badges,    images,    "categoryId": category._ref,    description,    "plainDescription": pt::text(description),    details,    inventory,    "available": status == "active" && inventory > 0 && !(defined(reservedUntil) && dateTime(reservedUntil) > dateTime(now())),    "reserved": defined(reservedUntil) && dateTime(reservedUntil) > dateTime(now())  }
 export type PRODUCT_BY_SLUG_QUERY_RESULT = {
   _id: string
   title: string | null
@@ -600,6 +637,7 @@ export type PRODUCT_BY_SLUG_QUERY_RESULT = {
     careInstructions?: string
   } | null
   inventory: number | null
+  available: boolean | false | null
   reserved: boolean | false | null
 } | null
 
@@ -828,7 +866,7 @@ export type ORDER_BY_NUMBER_QUERY_RESULT = {
 
 // Source: ../apps/storefront/src/sanity/queries.ts
 // Variable: ORDERS_BY_CUSTOMER_EMAIL_QUERY
-// Query: *[_type == "order" && lower(customer.email) == lower($email)] | order(createdAt desc) {      _id,  _rev,  number,  status,  trackingCode,  shippedEmailSentAt,  afterPayment,  confirmationEmailSentAt,  storeNotifiedAt,  conflictNote,  accessToken,  customer,  address,  items[] { "productId": product._ref, title, price },  shipping,  subtotal,  shippingTotal,  total,  payment,  processedEvents,  createdAt  }
+// Query: *[_type == "order" && !(_id in path("drafts.**")) && !(_id in path("versions.**"))    && lower(customer.email) == lower($email)] | order(createdAt desc) {      _id,  _rev,  number,  status,  trackingCode,  shippedEmailSentAt,  afterPayment,  confirmationEmailSentAt,  storeNotifiedAt,  conflictNote,  accessToken,  customer,  address,  items[] { "productId": product._ref, title, price },  shipping,  subtotal,  shippingTotal,  total,  payment,  processedEvents,  createdAt  }
 export type ORDERS_BY_CUSTOMER_EMAIL_QUERY_RESULT = Array<{
   _id: string
   _rev: string
@@ -1028,17 +1066,21 @@ export type PIECE_LOCKS_QUERY_RESULT = Array<{
 // Query TypeMap
 declare global {
   interface SanityQueries {
-    '*[_id == "fairMode"][0]{active}': FAIR_MODE_QUERY_RESULT
-    '*[_type == "fairInterest" && !defined(notifiedAt) && !defined(outcome)]{_id,email,"productId":product._ref,"title":product->title,"slug":product->slug.current,"status":product->status,"inventory":product->inventory,"reserved":defined(product->reservedUntil) && dateTime(product->reservedUntil) > dateTime(now())}': FAIR_INTERESTS_QUERY_RESULT
+    '\n  *[_type == "product" && !(_id in path("drafts.**")) && !(_id in path("versions.**")) &&\n    ((status == "active" && defined(slug.current)) || (defined(reservedUntil) && dateTime(reservedUntil) > dateTime(now())))] {\n    "id": _id, title, "slug": slug.current, price, inventory,\n    "available": status == "active" && inventory > 0 && !(defined(reservedUntil) && dateTime(reservedUntil) > dateTime(now())), "reserved": defined(reservedUntil) && dateTime(reservedUntil) > dateTime(now()), reservedUntil,\n    "orderNumber": *[_type == "order" && _id == ^.reservedBy][0].number\n  }\n': FAIR_PRODUCTS_QUERY_RESULT
+    '\n  *[_type == "product" && _id in $ids] {\n    _id, _rev, inventory, reservedBy, reservedUntil, "reserved": defined(reservedUntil) && dateTime(reservedUntil) > dateTime(now()),\n    "orderNumbers": *[_type == "order" && !(_id in path("drafts.**")) && !(_id in path("versions.**")) && (\n      (_id == ^.reservedBy && dateTime(^.reservedUntil) > dateTime(now())) ||\n      (^._id in items[].product._ref && dateTime(payment.paidAt) >= dateTime($startedAt))\n    )].number\n  }\n': FAIR_STOCK_QUERY_RESULT
+    '\n  *[_type == "product" && _id == $id][0]{"available": status == "active" && inventory > 0 && !(defined(reservedUntil) && dateTime(reservedUntil) > dateTime(now()))}\n': FAIR_PRODUCT_QUERY_RESULT
+    '\n  count(*[_type == "fairInterest" && !(_id in path("drafts.**")) && !(_id in path("versions.**")) && !defined(notifiedAt) && !defined(outcome) && lower(email) == $email && product._ref == $productId]) > 0\n': FAIR_INTEREST_EXISTS_QUERY_RESULT
+    '\n  *[_type == "fairInterest" && !(_id in path("drafts.**")) && !(_id in path("versions.**")) && !defined(notifiedAt) && !defined(outcome)] {\n    _id, email,\n    product->{_id, title, "slug": slug.current, inventory, "available": status == "active" && inventory > 0 && !(defined(reservedUntil) && dateTime(reservedUntil) > dateTime(now()))}\n  }\n': FAIR_INTERESTS_QUERY_RESULT
     '\n  *[_type == "product" && defined(slug.current) && status == "active" && inventory > 0] | order(_createdAt desc) {\n    _id,\n    title,\n    "slug": slug.current,\n    price,\n    badges,\n    inventory,\n    "reserved": defined(reservedUntil) && dateTime(reservedUntil) > dateTime(now()),\n    "image": images[0],\n    "hoverImage": images[1]\n  }\n': AVAILABLE_PRODUCTS_QUERY_RESULT
     '\n  *[_type == "product" && status == "active" && defined(slug.current) && inventory == 0] | order(_updatedAt desc) [0...6] {\n    _id,\n    title,\n    "slug": slug.current,\n    price,\n    badges,\n    inventory,\n    "reserved": defined(reservedUntil) && dateTime(reservedUntil) > dateTime(now()),\n    "image": images[0],\n    "hoverImage": images[1]\n  }\n': SOLD_PRODUCTS_QUERY_RESULT
     '\n  *[_type == "product" && status == "active" && defined(slug.current) && inventory == 0] | order(_updatedAt desc) {\n    _id,\n    title,\n    "slug": slug.current,\n    price,\n    badges,\n    inventory,\n    "reserved": defined(reservedUntil) && dateTime(reservedUntil) > dateTime(now()),\n    "image": images[0],\n    "hoverImage": images[1]\n  }\n': ALL_SOLD_PRODUCTS_QUERY_RESULT
-    '\n  *[_type == "product" && status == "active" && slug.current == $slug][0] {\n    _id,\n    title,\n    "slug": slug.current,\n    price,\n    compareAtPrice,\n    badges,\n    images,\n    "categoryId": category._ref,\n    description,\n    "plainDescription": pt::text(description),\n    details,\n    inventory,\n    "reserved": defined(reservedUntil) && dateTime(reservedUntil) > dateTime(now())\n  }\n': PRODUCT_BY_SLUG_QUERY_RESULT
+    '\n  *[_type == "product" && !(_id in path("drafts.**")) && !(_id in path("versions.**")) && status == "active" && defined(slug.current)] | order(slug.current asc) { "slug": slug.current, _updatedAt }\n': SITEMAP_SLUGS_QUERY_RESULT
+    '\n  *[_type == "product" && !(_id in path("drafts.**")) && !(_id in path("versions.**")) && status == "active" && slug.current == $slug][0] {\n    _id,\n    title,\n    "slug": slug.current,\n    price,\n    compareAtPrice,\n    badges,\n    images,\n    "categoryId": category._ref,\n    description,\n    "plainDescription": pt::text(description),\n    details,\n    inventory,\n    "available": status == "active" && inventory > 0 && !(defined(reservedUntil) && dateTime(reservedUntil) > dateTime(now())),\n    "reserved": defined(reservedUntil) && dateTime(reservedUntil) > dateTime(now())\n  }\n': PRODUCT_BY_SLUG_QUERY_RESULT
     '\n  *[_type == "product" && defined(slug.current) && status == "active" && inventory > 0 && _id != $id] | score(category._ref == $categoryId) | order(_score desc, _createdAt desc) [0...3] {\n    _id,\n    title,\n    "slug": slug.current,\n    price,\n    badges,\n    inventory,\n    "reserved": defined(reservedUntil) && dateTime(reservedUntil) > dateTime(now()),\n    "image": images[0],\n    "hoverImage": images[1]\n  }\n': RELATED_PRODUCTS_QUERY_RESULT
     '\n  *[_type == "product" && _id in $ids] {\n    _id,\n    title,\n    "slug": slug.current,\n    price,\n    "image": images[0],\n    "available": status == "active" && inventory > 0 && !(defined(reservedUntil) && dateTime(reservedUntil) > dateTime(now())),\n    "reserved": status == "active" && inventory > 0 && defined(reservedUntil) && dateTime(reservedUntil) > dateTime(now()),\n    shipping,\n    _rev\n  }\n': BAG_PRODUCTS_QUERY_RESULT
     '\n  *[_type == "order" && _id == $id][0] { \n  _id,\n  _rev,\n  number,\n  status,\n  trackingCode,\n  shippedEmailSentAt,\n  afterPayment,\n  confirmationEmailSentAt,\n  storeNotifiedAt,\n  conflictNote,\n  accessToken,\n  customer,\n  address,\n  items[] { "productId": product._ref, title, price },\n  shipping,\n  subtotal,\n  shippingTotal,\n  total,\n  payment,\n  processedEvents,\n  createdAt\n }\n': ORDER_BY_ID_QUERY_RESULT
     '\n  *[_type == "order" && number == $number][0] { \n  _id,\n  _rev,\n  number,\n  status,\n  trackingCode,\n  shippedEmailSentAt,\n  afterPayment,\n  confirmationEmailSentAt,\n  storeNotifiedAt,\n  conflictNote,\n  accessToken,\n  customer,\n  address,\n  items[] { "productId": product._ref, title, price },\n  shipping,\n  subtotal,\n  shippingTotal,\n  total,\n  payment,\n  processedEvents,\n  createdAt\n }\n': ORDER_BY_NUMBER_QUERY_RESULT
-    '\n  *[_type == "order" && lower(customer.email) == lower($email)] | order(createdAt desc) {\n    \n  _id,\n  _rev,\n  number,\n  status,\n  trackingCode,\n  shippedEmailSentAt,\n  afterPayment,\n  confirmationEmailSentAt,\n  storeNotifiedAt,\n  conflictNote,\n  accessToken,\n  customer,\n  address,\n  items[] { "productId": product._ref, title, price },\n  shipping,\n  subtotal,\n  shippingTotal,\n  total,\n  payment,\n  processedEvents,\n  createdAt\n\n  }\n': ORDERS_BY_CUSTOMER_EMAIL_QUERY_RESULT
+    '\n  *[_type == "order" && !(_id in path("drafts.**")) && !(_id in path("versions.**"))\n    && lower(customer.email) == lower($email)] | order(createdAt desc) {\n    \n  _id,\n  _rev,\n  number,\n  status,\n  trackingCode,\n  shippedEmailSentAt,\n  afterPayment,\n  confirmationEmailSentAt,\n  storeNotifiedAt,\n  conflictNote,\n  accessToken,\n  customer,\n  address,\n  items[] { "productId": product._ref, title, price },\n  shipping,\n  subtotal,\n  shippingTotal,\n  total,\n  payment,\n  processedEvents,\n  createdAt\n\n  }\n': ORDERS_BY_CUSTOMER_EMAIL_QUERY_RESULT
     '\n  *[_type == "customer" && lower(email) == lower($email)][0] {\n    _id,\n    name,\n    email,\n    phone,\n    cpf,\n    address,\n    "hasPassword": defined(passwordHash),\n    createdAt,\n    updatedAt\n  }\n': CUSTOMER_BY_EMAIL_QUERY_RESULT
     '\n  *[_type == "customer" && _id == $id][0] {\n    _id,\n    name,\n    email,\n    phone,\n    cpf,\n    address,\n    "hasPassword": defined(passwordHash),\n    createdAt,\n    updatedAt\n  }\n': CUSTOMER_BY_ID_QUERY_RESULT
     '\n  *[_type == "customer" && lower(email) == lower($email)][0] {\n    _id,\n    name,\n    email,\n    passwordHash\n  }\n': CUSTOMER_AUTH_BY_EMAIL_QUERY_RESULT

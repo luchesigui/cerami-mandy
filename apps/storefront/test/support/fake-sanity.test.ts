@@ -242,6 +242,8 @@ describe("fake Sanity", () => {
 })
 
 const PARAMS = {
+  startedAt: new Date().toISOString(),
+  productId: "piece-1",
   id: "piece-1",
   ids: ["piece-1"],
   slug: "copo-de-teste",
