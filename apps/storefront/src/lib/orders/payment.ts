@@ -336,6 +336,12 @@ function eventChange(
   }
 }
 
+const heldByAnother = (piece: Piece, orderId: string, date: Date) =>
+  !!piece.reservedBy &&
+  piece.reservedBy !== orderId &&
+  !!piece.reservedUntil &&
+  new Date(piece.reservedUntil) > date
+
 // From what is stored now and what InfinitePay answered to what has to be written.
 function decide(state: State, attempt: Attempt, date: Date): Decision {
   const { order, pieces, usedElsewhere } = state
@@ -380,14 +386,10 @@ function decide(state: State, attempt: Attempt, date: Date): Decision {
     return piece ? [piece] : []
   })
   // A late payment (the customer kept the checkout tab open past the reservation)
-  // can collide with someone else's purchase of the same unique piece.
+  // can collide with someone else's purchase of the last unit.
   const conflicting = current.filter(
     (p) =>
-      !p.inventory ||
-      (p.reservedBy &&
-        p.reservedBy !== order._id &&
-        p.reservedUntil &&
-        new Date(p.reservedUntil) > date)
+      !p.inventory || (p.inventory <= 1 && heldByAnother(p, order._id, date))
   )
 
   if (conflicting.length) {
@@ -440,12 +442,21 @@ async function commitDecision(
     })
   }
   for (const piece of sell?.pieces ?? []) {
+    // The published document has the real count; a draft may be out of date.
+    const { inventory } =
+      sell?.pieces.find((p) => `drafts.${p._id}` === piece._id) ?? piece
     tx.patch(piece._id, (patch) => {
       // No revision check on drafts: the owner may be typing in the Studio.
-      const next = isDraft(piece) ? patch : patch.ifRevisionId(piece._rev)
-      return next
-        .set({ inventory: 0, soldAt: sell?.soldAt })
-        .unset(["reservedUntil", "reservedBy"])
+      const next = (
+        isDraft(piece) ? patch : patch.ifRevisionId(piece._rev)
+      ).set({
+        inventory: Math.max(0, (inventory ?? 0) - 1),
+        soldAt: sell?.soldAt,
+      })
+      // With units left, another customer may be paying for the next one.
+      return sell && heldByAnother(piece, order._id, new Date(sell.soldAt))
+        ? next
+        : next.unset(["reservedUntil", "reservedBy"])
     })
   }
   if (event) {

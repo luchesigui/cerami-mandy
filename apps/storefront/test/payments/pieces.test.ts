@@ -59,6 +59,29 @@ describe("pieces at the moment of the payment", () => {
     })
   })
 
+  it("lose one unit when there are several, on the draft too", async () => {
+    shop.fake.docs.set(productDoc({ inventory: 5 }))
+    shop.fake.docs.set(productDoc({ _id: "drafts.piece-1", inventory: 5 }))
+
+    await paySuccessfully()
+    expect((await shop.webhook()).status).toBe(200)
+
+    expect(shop.doc("piece-1").inventory).toBe(4)
+    expect(shop.doc("drafts.piece-1").inventory).toBe(4)
+  })
+
+  it("keeps another customer's reservation when units are left", async () => {
+    const other = {
+      reservedBy: "order.someone-else",
+      reservedUntil: new Date(Date.now() + 60_000).toISOString(),
+    }
+    shop.fake.docs.set(productDoc({ inventory: 5, ...other }))
+
+    await paySuccessfully()
+
+    expect(shop.doc("piece-1")).toMatchObject({ inventory: 4, ...other })
+  })
+
   it("sells what is left when one of two is gone", async () => {
     shop = await openShop(sanity, [
       productDoc(),
