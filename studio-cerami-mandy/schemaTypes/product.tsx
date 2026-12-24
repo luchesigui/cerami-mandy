@@ -1,5 +1,6 @@
 import { defineArrayMember, defineField, defineType } from 'sanity'
 import { BasketIcon } from '@sanity/icons/Basket'
+import { OutOfStockMedia } from '../components/OutOfStockMedia'
 
 export const product = defineType({
   name: 'product',
@@ -261,12 +262,15 @@ export const product = defineType({
       price: 'price',
       media: 'images.0',
       status: 'status',
+      inventory: 'inventory',
     },
-    prepare({ title, price, media, status }) {
+    prepare({ title, price, media, status, inventory }) {
+      const details = [price != null ? `R$ ${price}` : 'No price', status || 'draft']
+      if (!inventory) details.push('sem estoque')
       return {
         title,
-        subtitle: `${price != null ? `R$ ${price}` : 'No price'} • ${status || 'draft'}`,
-        media,
+        subtitle: details.join(' • '),
+        media: inventory ? media : <OutOfStockMedia image={media} />,
       }
     },
   },
