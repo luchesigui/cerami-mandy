@@ -38,10 +38,8 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/finalizar",
 }))
 
-// jsdom is already installed as a dependency of the Studio; nothing new is installed.
-const { JSDOM } = createRequire(
-  new URL("../../../../studio-cerami-mandy/package.json", import.meta.url)
-)("jsdom") as { JSDOM: new (html: string, options: object) => { window: Record<string, unknown> & { document: Document } } }
+// Required, not imported: jsdom has no types of its own.
+const { JSDOM } = createRequire(import.meta.url)("jsdom") as { JSDOM: new (html: string, options: object) => { window: Record<string, unknown> & { document: Document } } }
 
 const PASSWORD = "fake-password"
 const FIELDS = [
